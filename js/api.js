@@ -10,7 +10,9 @@ const Api = (() => {
   const cfg = window.APP_CONFIG || {};
   const qs = new URLSearchParams(location.search);
   const belumDiatur = !cfg.GAS_URL || /GANTI|XXXX/i.test(cfg.GAS_URL);
-  const DEMO = belumDiatur || qs.has('demo');
+  // v1.11.2: ?demo hanya berlaku di komputer lokal; di domain lain diabaikan bila GAS_URL sudah terisi
+  const lokal = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+  const DEMO = belumDiatur || (qs.has('demo') && lokal);
   const BACA = /^(boot|sync\.|data\.|log\.list|template\.list|user\.list|setting\.get|blast\.status|auth\.me)/;
   const KUNCI_SESI = 'fs_sesi' + (DEMO ? '_demo' : '');
 
