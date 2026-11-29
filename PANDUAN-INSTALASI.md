@@ -1,10 +1,76 @@
-# Panduan Instalasi FinSight v1.8.0
+# Panduan Instalasi FinSight v1.9.0
 
 Monitoring Portofolio Kredit & Penagihan — Google Apps Script (backend REST API) + frontend PWA (GitHub Pages / Vercel) + Cloudflare (opsional, disarankan)
 
 ---
 
-## ⬆️ Upgrade dari v1.7.0 ke v1.8.0 (aplikasi yang sudah berjalan)
+## ⬆️ Upgrade dari v1.8.0 ke v1.9.0 (aplikasi yang sudah berjalan)
+
+Data, akun, kata sandi, authenticator, token Fonnte, logo, URL `/exec`, **Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` Anda tidak berubah.** Hanya 2 kolom baru di sheet `Debitur` (dibuat otomatis). Fitur lain di luar 11 poin di bawah tidak diubah.
+
+**Yang berubah di v1.9.0**
+
+| # | Perubahan |
+|---|---|
+| 1 | **Fitur WhatsApp hanya Super Admin (bawaan)**: tombol **Kirim WA**, ikon **chat** di Daftar Debitur, pilih-blast, **WA Blast**, **Buat Tindak Lanjut Kol**, serta panduan & status gateway WA di Penagihan disembunyikan untuk semua peran lain (juga ditolak server). Super Admin dapat memunculkannya lagi per peran: **Pengguna & Peran → Peran & Hak Akses Menu → kolom WA Blast** → centang → **Simpan hak akses** |
+| 2 | **Penagihan**: tombol **Posisi data** pindah ke pojok kiri, tepat di bawah judul & keterangan |
+| 3 | **Kualitas Kredit & Daftar Debitur**: tombol **Unduh** seragam (gaya tombol 3D: ikon panah → berputar saat *Mengunduh…* → hijau ✓ *Terunduh*) dengan pilihan **Excel (.xlsx)** atau **PDF**. PDF Kualitas Kredit berisi ringkasan Kol, Kol per produk, dan pergerakan Kol |
+| 4 | **Plafon → Maks Kredit** di semua menu: Dashboard, Daftar Debitur, Penagihan, Detail Debitur, Akses Data, Import Data (Atur kolom), dan file unduhan Excel, PDF & Cetak |
+| 5 | **Detail Debitur: Suku Bunga** (di kanan Jangka Waktu; juga di Detail KUR PMI & rincian per rekening). Kolom baru **`Suku_Bunga`** di sheet Debitur + pemetaan **Import Data → Atur kolom → Suku Bunga (%)**. Nilai `0,085`, `8,5`, `8,5%`, `9.25 % p.a.` dibaca sebagai **8,5%** / **9,25%**; nilai > 100 (mis. nominal bunga Rp) diabaikan |
+| 6 | **Daftar Debitur SME**: baris debitur multi-rekening (mis. *13 rekening*) tidak lagi bergradasi — warnanya bersih sama dengan baris lain |
+| 7 | **Tombol Posisi data**: tulisan *TERBARU* dan *N tgl* dihapus — hanya "Posisi data" + tanggal (warna oranye tetap menandai tanggal lama) |
+| 8 | **Pipeline**: label *Baru* dihapus; sub menu menjadi **Pipeline SME** dan **Pipeline SBP**. Peran **RM hanya Pipeline SME**, peran **PRM / ARM hanya Pipeline SBP** (juga ditolak server); Super Admin & atasan tetap keduanya |
+| 9 | **Nominal ringkas**: **Rp. 100,1 Jt**, **Rp. 9,1 M**, **Rp. 1,2 T** — selalu 1 angka di belakang koma (dipotong, tidak dibulatkan ke atas). Di bawah 1 juta & nominal di Detail ditulis penuh dengan awalan **Rp.** (mis. *Rp. 230.000*, *Rp. 999.568.274*). Excel tetap angka penuh dengan format *Rp.* |
+| 10 | **Daftar Debitur KUR PMI**: kolom Jangka Waktu hanya angka bulan (**12, 24, 36, 48** …; "3 tahun" → 36) |
+| 11 | **Unduh Excel / PDF / Cetak Daftar Debitur** (semua segmen, termasuk KUR PMI): kolom **No, Nama Debitur, Rek Pinjaman, Rek Afil, Produk, Maks Kredit, Baki Debet, Kol, Tgl Booking, Jatuh Tempo, Angsuran, Saldo Blokir, Saldo Akhir, Restrukturisasi, Status**. Kolom baru **`Restrukturisasi`** di sheet Debitur + pemetaan **Import Data → Atur kolom → Restrukturisasi** (`Y/YA/1/TRUE` → **Ya**, `N/TIDAK/0` → **Tidak**, teks lain disimpan apa adanya) |
+
+> Bagian *Analisa* (Perangkat Analisa KUR PMI, Format Word & Format Excel) tidak diubah — tetap memakai istilah & format nominal formulir resmi (*Plafond*, *Rp …*). Pesan WhatsApp ke debitur juga tetap memakai format nominal penuh seperti sebelumnya. Nama kolom database `Plafon` di sheet Debitur **tidak diganti** (agar data & import lama aman); di semua tampilan & file unduhan ditulis **Maks Kredit**. Header sumber "Maks Kredit"/"Makskrd" tetap dikenali otomatis saat import.
+
+**A. Backend (Apps Script)** — ganti **5 berkas**
+
+1. Buka proyek Apps Script FinSight. Ganti **seluruh isi** berkas **`Kode`, `Data`, `Migrasi`, `Setup`, `Pipeline`** dengan berkas baru dari paket.
+   (`Auth`, `Akses`, `Blast`, `Ekspor`, `Analisa`, `Keamanan`, `appsscript.json` **tidak berubah**.)
+2. Simpan (Ctrl+S). Pilih fungsi **`setupAppEnvironment`** → **▶ Jalankan** (aman diulang, tidak menimpa data/sandi). Setup v1.9 otomatis:
+   - menambah kolom **`Suku_Bunga`** & **`Restrukturisasi`** di sheet `Debitur`;
+   - mencabut menu **WA Blast** (seluruh fitur WhatsApp) dari semua peran selain Super Admin — **sekali saja**; pemberian ulang oleh Super Admin tidak akan dicabut lagi;
+   - memuat ulang data di semua browser.
+   > Bila lupa menjalankan setup, langkah yang sama berjalan sendiri lewat pemicu `warmupCache` (±5 menit).
+3. **Deploy → Kelola deployment → ✏️ Edit → Versi: Versi baru → Deploy.** (URL `/exec` tetap sama.)
+
+**B. Frontend (Vercel / GitHub Pages)**
+
+1. Ekstrak `finsight-frontend-v1.9.0.zip` ke folder baru → **pilih semua isinya** (Ctrl+A) → salin → buka folder repository `finsight` → tempel → pilih **"Replace the files in the destination / Ganti file di tujuan"** (**jangan Skip**). ZIP tidak berisi `js/config.js`.
+2. Dari terminal di folder repository:
+   ```bash
+   git status
+   ```
+   Harus muncul **modified** antara lain `index.html`, `sw.js`, `css/style.css`, `js/app.js`, `js/pages.js`, `js/laporan.js`, `js/util.js`, `js/pipeline.js`. Lalu:
+   ```bash
+   git add .
+   git commit -m "FinSight v1.9.0"
+   git push
+   ```
+3. Tunggu Vercel **Ready** → buka **https://finsightbbjba.vercel.app/sw.js** harus tertulis `finsight-v1.9.0` → buka aplikasi → **Ctrl+Shift+R** → footer **v1.9.0**.
+4. (Opsional) `js/config.js` Anda boleh dibiarkan. Bila ingin, ubah baris `window.APP_VERSION` menjadi `'1.9.0'`.
+
+**C. Cloudflare Worker** — **tidak berubah** (tidak perlu deploy ulang).
+
+**D. Setelah upgrade (Super Admin)**
+
+| # | Tugas | Di mana |
+|---|---|---|
+| 1 | Petakan **Suku Bunga** & **Restrukturisasi** | **Pengaturan → Import Data → Atur kolom** (Debitur Umum & Debitur KUR PMI) → *Suku Bunga (%)* ← kolom suku bunga database, *Restrukturisasi* ← kolom flag/keterangan restruk → **Pindai** → **Jalankan import**. Agar rekening yang **sudah ada** ikut terisi, centang **Timpa data yang sudah ada** (import tanggal base data berikutnya terisi otomatis) |
+| 2 | Tentukan peran yang boleh memakai fitur WA | **Pengguna & Peran → Peran & Hak Akses Menu → kolom WA Blast** → centang peran yang diizinkan → **Simpan hak akses**. Bawaan: tidak ada (hanya Super Admin) |
+| 3 | Uji tombol Unduh | **Daftar Debitur** atau **Kualitas Kredit → Unduh → Excel / PDF** |
+| 4 | Uji Pipeline per peran | Login RM → hanya **Pipeline SME**; login PRM / ARM → hanya **Pipeline SBP** |
+
+> **Catatan v1.9**
+> - **Fitur WA per peran** dicek di server: peran tanpa centang WA Blast tidak dapat mengirim WA walau memanggil API langsung. Riwayat WA (Log Blast) tetap dapat dilihat sesuai menu Log Blast.
+> - **Pipeline per peran** mengikuti nama peran (sama seperti cakupan data bawaan): nama berisi *RM / Relationship Manager* → SME; *PRM / ARM / Program / Assistant Relationship* → SBP. Peran lain (BBM, Branch Manager, Manager, Super Admin) melihat keduanya.
+> - **Suku bunga** ditampilkan sebagai persen per tahun sesuai database (mis. *8,5%*). Bila sumber berformat persen di Excel/Sheets (0,085), otomatis dikali 100.
+
+<details>
+<summary><b>Riwayat: upgrade dari v1.7.0 ke v1.8.0</b></summary>
 
 Data, akun, kata sandi, authenticator, token Fonnte, logo, URL `/exec`, **`GATEWAY_SECRET`, dan `js/config.js` Anda tidak berubah.** Tidak ada sheet atau kolom baru, jadi **tidak perlu menjalankan setup**. Fitur lain di luar 5 poin di bawah tidak diubah.
 
@@ -75,6 +141,8 @@ Data, akun, kata sandi, authenticator, token Fonnte, logo, URL `/exec`, **`GATEW
 > - **Cache perangkat**: data tanggal yang pernah dibuka disimpan di memori tab (maks. 4 tanggal) dan diperiksa versinya di belakang layar — bila data di Sheets berubah, tampilan diperbarui otomatis. Unduh-lebih-dulu dilewati bila HP memakai mode **hemat data** atau jaringan 2G. Data lokal tetap dihapus saat keluar.
 > - **Cek perubahan oleh pemicu** (`warmupCache`): perubahan langsung di Sheets tetap terbaca seketika lewat `onChangeData`; perubahan oleh skrip/impor dari luar aplikasi terbaca paling lambat **±30 menit** (sebelumnya ±5 menit). Import dari menu aplikasi dan tombol **Sinkronkan Google Sheets** tetap memperbarui data saat itu juga.
 > - **Import sangat besar**: bila Pindai/Import masih melewati batas waktu Apps Script walau sudah diulang per profil, jalankan per bagian (centang 1 profil saja), lalu **Pindai** — bila *Ditambah* = 0, data sudah masuk (import aman diulang).
+
+</details>
 
 <details>
 <summary><b>Riwayat: upgrade dari v1.6.0 ke v1.7.0</b></summary>
@@ -454,7 +522,7 @@ Data, akun, kata sandi, authenticator yang sudah aktif, token Fonnte, logo, dan 
 | 6 | Subjudul & keterangan ditulis format **Proper** (kecuali *dan, untuk, dengan, per*) |
 | 7 | Halaman "Risiko Gagal Bayar" → **Penagihan** (alamat `#/risiko` tetap) |
 | 8–9 | Kotak berdampingan di Dashboard dan Kualitas Kredit sama tinggi |
-| 10 | Daftar Debitur: kolom Debitur/CIF dihapus; urutan kolom **Entitas/Kontak, Rek Pinjaman, Rek Afil, Produk, Plafon, Baki Debet, Angsuran, Saldo Blokir, Saldo Akhir**, lalu Jatuh Tempo, Kol. OJK, Status, Aksi |
+| 10 | Daftar Debitur: kolom Debitur/CIF dihapus; urutan kolom **Entitas/Kontak, Rek Pinjaman, Rek Afil, Produk, Maks Kredit, Baki Debet, Angsuran, Saldo Blokir, Saldo Akhir**, lalu Jatuh Tempo, Kol. OJK, Status, Aksi |
 | 11 | **Keluar otomatis setelah 5 menit tanpa aktivitas** (peringatan muncul 30 detik sebelumnya) |
 | 12 | Kartu "Insight portofolio" di Dashboard dihapus |
 
@@ -502,10 +570,10 @@ HP / Laptop  →  Vercel / GitHub Pages (frontend PWA)  ──fetch JSON──�
 | `Setup.gs` | Apps Script | Instalasi otomatis, data contoh, fungsi darurat |
 | `Keamanan.gs` | Apps Script | Gerbang Cloudflare, Turnstile, blokir per IP, masa berlaku sandi awal, pemeriksaan keamanan (`cekKeamanan`, `matikanTurnstile`, `matikanGerbang`) |
 | `Analisa.gs` | Apps Script | Perangkat Analisa KUR PMI (format, penanda tangan, data import massal), Format Excel *(v1.7)* & format surat Word (Drive) |
-| `Pipeline.gs` *(v1.7)* | Apps Script | Pipeline SME (RM) & SBP (PRM/ARM): simpan, hak lihat sesuai cakupan, total baki debet RM/PRM/ARM |
+| `Pipeline.gs` *(v1.7)* | Apps Script | Pipeline SME (RM) & SBP (PRM/ARM): simpan, hak lihat sesuai cakupan & peran (v1.9: RM hanya SME, PRM/ARM hanya SBP), total baki debet RM/PRM/ARM |
 | `worker.js` (+ `wrangler.toml` opsional) | **Cloudflare Workers — bukan Apps Script** | Gerbang API (lihat Bagian 6b). Jangan ditempel ke editor Apps Script |
 | `appsscript.json` | Apps Script | Zona waktu Asia/Jakarta & setelan Web App |
-| `finsight-frontend-v1.8.0.zip` | GitHub Pages / Vercel | Isi folder ini = isi repository (index.html di root). Tidak berisi `js/config.js` — instalasi baru: buat `js/config.js` sesuai langkah 3.2 |
+| `finsight-frontend-v1.9.0.zip` | GitHub Pages / Vercel | Isi folder ini = isi repository (index.html di root). Tidak berisi `js/config.js` — instalasi baru: buat `js/config.js` sesuai langkah 3.2 |
 
 > **Mode demo.** Sebelum backend terpasang, frontend otomatis berjalan dengan data fiktif. Buka `index.html` lewat server lokal atau GitHub Pages lalu login dengan NPP `10001` (Super Admin), `20001` (RM), atau `30001` (Manager). Kata sandi pertama = NPP. Kode authenticator demo ditampilkan di layar.
 
@@ -555,7 +623,7 @@ Data debitur **diedit langsung di Google Sheets** (aplikasi bersifat monitoring)
 | `Nama` | Nama debitur | Nama Debitur, Nama Deb, Nama Nasabah |
 | `No_WA` | 08xx / 62xx (format **teks**) | No HP, WA, Telepon |
 | `Produk` | **v1.7 — hanya 8 produk**: SME = BCM, CCC, SCF, KPP SUPPLY • SBP = BWU, CCC, KUR, KPP DEMAND, KUR PMI (tulisan seperti `KPP SUP`, `KPP DEMAND`, `SCF DISTRIBUTOR` dikenali). Produk lain tidak ditampilkan | Jenis Produk |
-| `Plafon`, `Baki_Debet` | Angka | Plafond, OS, Outstanding |
+| `Plafon` (tampil sebagai **Maks Kredit**), `Baki_Debet` | Angka | Plafond, Makskrd, Maks Kredit, OS, Outstanding |
 | `Tgl_Jatuh_Tempo` | Tanggal | Jatuh Tempo |
 | `Status` | Aktif / Lunas | — |
 | `Kolektibilitas` | 1–5 (boleh "Kol 2") | Kol |
@@ -570,6 +638,8 @@ Data debitur **diedit langsung di Google Sheets** (aplikasi bersifat monitoring)
 | `Segmen` *(v1.5)* | `SME` atau `SBP` (boleh "SBP - Small Business"). Kosong = ditentukan dari produk / peran RM pengelola | Segment, Segmentasi, LOB |
 | `Jangka_Waktu` *(v1.7)* | Jangka waktu / tenor kredit (mis. `36` atau `36 bulan`) — tampil di Detail Debitur SME, SBP & KUR PMI | Jangka Waktu, JW, Tenor, Lama Kredit |
 | `Tgl_Data` *(v1.7)* | **Tanggal Base Data** (posisi data). Satu rekening boleh punya beberapa baris dengan tanggal berbeda — aplikasi menampilkan tanggal terbaru dan bisa memilih tanggal lain | Tanggal Data, Tgl Posisi, Posisi Data, Tanggal Base Data |
+| `Suku_Bunga` *(v1.9)* | Suku bunga % per tahun (mis. `8,5`, `8,5%`, atau `0,085`) — tampil di Detail Debitur di kanan Jangka Waktu | Suku Bunga, Rate, Interest Rate, Bunga |
+| `Restrukturisasi` *(v1.9)* | `Ya` / `Tidak` / keterangan restruk — kolom di unduhan Excel, PDF & Cetak Daftar Debitur | Restrukturisasi, Restruk, Flag Restruk |
 | `ID_Debitur` | *Opsional (data lama)*. Dipakai sementara bila CIF / Rek Afil / Rek Pinjaman kosong | ID, No Pinjaman |
 
 **B. Menu Import** (Super Admin → Pengaturan → Import Data): tempel URL spreadsheet lama → **Pindai (dry-run)** → **Jalankan import**. Sumber hanya dibaca, kunci `Rek_Pinjaman` (1 rekening pinjaman = 1 debitur; bila kosong → Rek Afil → CIF) mencegah baris ganda — **CIF yang sama dengan Rek Pinjaman berbeda diimpor sebagai pinjaman terpisah** dan didaftar di hasil pindai, teks berawalan `=`/`+`/`-`/`@` disimpan sebagai teks (bukan rumus), nomor WA diperbaiki (angka 0 di depan yang hilang dipulihkan), dan rumus di sheet tujuan dipertahankan. Import aman diulang sebelum *go-live* untuk menangkap data terbaru (delta).
@@ -926,13 +996,13 @@ Browser memeriksa versi data setiap 30 detik (Pengaturan → `POLLING_DETIK`, 15
 | Filter Unit (v1.5) | Daftar Debitur → Unit = 31102 - KC Cikarang | Jumlah sama dengan COUNTIF kolom Unit di sheet |
 | Penagihan (v1.5) | Unduh Excel, PDF, Cetak sebagai RM & Manager | Kolom Nama Debitur … Aksi Cepat, tanpa #; nominal Excel tetap angka penuh |
 | No HP (v1.5) | Detail Debitur → Tambah No HP → simpan | Nomor tersimpan di sheet `Kontak_Debitur` & tampil tersamar; tidak tertimpa import |
-| Nominal (v1.5) | Debitur dengan baki Rp 999.568.274 | Tabel: Rp 999,56 Jt; Detail: Rp 999.568.274 |
+| Nominal (v1.5; v1.9) | Debitur dengan baki Rp 999.568.274 | Tabel: Rp. 999,5 Jt; Detail: Rp. 999.568.274 |
 | Edit di Word (v1.5) | Edit di Word → ubah 1 kalimat di Google Docs → buka lagi Perangkat Analisa | Kalimat baru tampil di pratinjau |
 | Detail di HP (v1.6) | Buka Detail Debitur di HP | Kotak 2 kolom ringkas, tidak memanjang |
 | Perusahaan KUR PMI (v1.6) | Atur kolom PT → Perusahaan ← "Perusahaan" → buka Detail debitur KUR PMI | Perusahaan sesuai database (mis. debitur contoh → Fuji Co., Ltd.); daftar tanpa kolom PT |
 | SME per CIF (v1.6) | Debitur BCM dengan 2 Rek Pinjaman (CIF sama) | 1 baris "2 rekening" dengan total; Detail menampilkan kedua rekening |
 | NPP = kunci (v1.6) | Login ARM/PRM 67221 | BWU, KUR, KPP dengan NPP RM 67221 tampil; jumlah = Cek NPP 67221 |
-| Rekonsiliasi (v1.6) | Sinkronisasi & Data → Cek kecocokan data | Baris, Plafon, Baki per produk = pivot database (KPP DEMAND → KPP) |
+| Rekonsiliasi (v1.6) | Sinkronisasi & Data → Cek kecocokan data | Baris, Maks Kredit, Baki per produk = pivot database (KPP DEMAND → KPP) |
 | Login | NPP baru, sandi = NPP | Wajib ganti sandi → QR → kode 6 digit |
 | QR sekali pakai | Buka QR di 2 jendela, biarkan 3 menit, login ulang setelah aktif | QR lama ditolak; QR kedaluwarsa wajib dibuat ulang; QR tidak tampil lagi setelah aktif |
 | Keluar otomatis | Diamkan aplikasi 5 menit | Peringatan 30 detik → kembali ke halaman masuk |
@@ -947,6 +1017,12 @@ Browser memeriksa versi data setiap 30 detik (Pengaturan → `POLLING_DETIK`, 15
 | Jangka Waktu (v1.7) | Detail Debitur BCM, KUR & KUR PMI | Jangka waktu terisi |
 | Format Excel (v1.7) | Import file Excel (BATCH + No Surat) → klik sel G6 → ubah Plafond → Cetak / PDF | Kolom Nama disorot; angsuran & rasio berubah; PDF A4 sama dengan cetak Excel |
 | Pipeline (v1.7) | RM tambah pipeline SME; PRM tambah pipeline SBP Tambahan | Nama RM terkunci ke akunnya; Net Baki Debet = Nominal − Outstanding; total di mini dashboard |
+| Fitur WA (v1.9) | Login RM; lalu Super Admin centang WA Blast untuk RM | Awalnya tanpa Kirim WA, ikon chat, WA Blast; setelah dicentang fitur muncul |
+| Unduh (v1.9) | Daftar Debitur & Kualitas Kredit → Unduh → Excel / PDF | Tombol berputar *Mengunduh…* → hijau *Terunduh*; file terunduh |
+| Kolom unduhan (v1.9) | Unduh Excel Daftar Debitur | Kolom No … Maks Kredit, Baki Debet, Kol, Tgl Booking, Jatuh Tempo, Angsuran, Saldo Blokir, Saldo Akhir, Restrukturisasi, Status |
+| Suku Bunga (v1.9) | Petakan Suku Bunga → import → buka Detail Debitur | Suku bunga tampil di kanan Jangka Waktu (mis. 8,5%) |
+| Nominal (v1.9) | Lihat tabel & kartu | Rp. 100,1 Jt / Rp. 9,1 M (1 desimal) |
+| Pipeline (v1.9) | Login RM, lalu PRM / ARM | RM hanya Pipeline SME; PRM / ARM hanya Pipeline SBP |
 | Daftar Debitur (v1.8) | Daftar Debitur → SME → filter Kol. 1 | 5 kotak: Total Debitur = "Total: N debitur", Total Baki Debet, Lancar, Perhatian, NPL; rapi di HP (2 + 3 kotak) |
 | KUR PMI tanpa filter (v1.8) | Saklar ON, login PRM/ARM 67221 | KUR PMI milik NPP 53221 ikut tampil (dan sebaliknya); produk lain tetap NPP sendiri; saklar OFF → hanya miliknya |
 | Penagihan (v1.8) | Buka menu Penagihan | Tidak ada debitur KUR PMI; filter produk tanpa KUR PMI |
@@ -967,6 +1043,9 @@ Browser memeriksa versi data setiap 30 detik (Pengaturan → `POLLING_DETIK`, 15
 |---|---|---|
 | Banner "Mode demo" masih tampil | `GAS_URL` belum diisi | Edit `js/config.js`, push ulang, Ctrl+Shift+R |
 | "Respons server bukan JSON" | Akses Web App bukan *Anyone* / URL `/dev` | Deploy ulang: *Siapa saja*, pakai URL `/exec` |
+| RM / PRM tidak melihat tombol Kirim WA / ikon chat (v1.9) | Fitur WA bawaan hanya Super Admin | Normal. Bila diperlukan: Pengguna & Peran → Peran & Hak Akses Menu → centang **WA Blast** untuk peran itu → Simpan |
+| Suku Bunga / Restrukturisasi kosong di Detail / unduhan (v1.9) | Kolom belum dipetakan atau rekening lama tidak ditimpa | Import Data → Atur kolom → Suku Bunga (%) & Restrukturisasi → Jalankan import dengan **Timpa data yang sudah ada** |
+| RM tidak melihat Pipeline SBP (v1.9) | Pipeline per peran: RM = SME, PRM / ARM = SBP | Normal. Pipeline SBP diisi PRM / ARM (atau atasan / Super Admin) |
 | "Proses di server melebihi batas waktu Apps Script" (v1.8) | Import / data sangat besar melebihi batas 6 menit Apps Script | Aplikasi otomatis mengulang per profil; bila masih gagal, centang 1 profil saja lalu jalankan. Import aman diulang |
 | "Kuota harian Google Apps Script sedang habis" (v1.8) | Kuota akun Google (UrlFetch / waktu pemicu) habis | Tunggu beberapa menit / esok hari; kurangi WA blast besar bersamaan |
 | Popup *"Respons server tidak valid. Periksa deployment Apps Script (akses "Anyone")"* saat Import (v1.7) | Import lama membaca seluruh kolom & baris berulang sehingga Apps Script kehabisan waktu | Upgrade backend ke v1.8 (langkah A) — bukan masalah akses deployment |

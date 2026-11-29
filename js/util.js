@@ -19,10 +19,11 @@ const U = (() => {
   const nf0 = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 });
   const num = (n) => nf0.format(Math.round(Number(n) || 0));
   const dec = (n, d = 1) => new Intl.NumberFormat('id-ID', { minimumFractionDigits: d, maximumFractionDigits: d }).format(Number(n) || 0);
-  const rp = (n) => (n < 0 ? '-' : '') + 'Rp ' + num(Math.abs(n));
+  const rp = (n) => (n < 0 ? '-' : '') + 'Rp. ' + num(Math.abs(n));          // v1.9: awalan "Rp."
   /** Potong (bukan bulatkan) ke d desimal — nominal ringkas tidak pernah tampil lebih besar dari aslinya. */
   const potong = (v, d) => { const f = Math.pow(10, d); return Math.floor(Math.abs(v) * f + 1e-6) / f; };
-  /** Rupiah ringkas: Rp 1,24 T / Rp 396,8 M / Rp 48,2 Jt / Rp 950 Rb (dipotong, mis. 999,57 Jt → Rp 999 Jt) */
+  /** v1.9 — rupiah ringkas, 1 angka di belakang koma (dipotong): Rp. 100,1 Jt / Rp. 9,1 M / Rp. 1,2 T.
+   *  Di bawah 1 juta ditulis penuh (Rp. 950.000). opt.long → Juta / Miliar / Triliun; opt.noUnit → tanpa satuan. */
   function rpS(n, opt = {}) {
     n = Number(n) || 0;
     const a = Math.abs(n), s = n < 0 ? '-' : '';
@@ -30,24 +31,14 @@ const U = (() => {
     if (a >= 1e12) { v = a / 1e12; u = opt.long ? 'Triliun' : 'T'; }
     else if (a >= 1e9) { v = a / 1e9; u = opt.long ? 'Miliar' : 'M'; }
     else if (a >= 1e6) { v = a / 1e6; u = opt.long ? 'Juta' : 'Jt'; }
-    else if (a >= 1e3) { v = a / 1e3; u = 'Rb'; }
-    else return s + 'Rp ' + num(a);
-    const d = v >= 100 ? 0 : v >= 10 ? 1 : 2;
-    return s + 'Rp ' + dec(potong(v, d), d) + (opt.noUnit ? '' : ' ' + u);
+    else return s + 'Rp. ' + num(a);
+    return s + 'Rp. ' + dec(potong(v, 1), 1) + (opt.noUnit ? '' : ' ' + u);
   }
-  /** v1.5 — nominal tabel dalam Juta / M, 2 desimal dipotong: Rp 999.568.274 → "Rp 999,56 Jt", Rp 1 M → "Rp 1,00 M". */
-  function rpJ(n) {
-    n = Number(n) || 0;
-    const a = Math.abs(n), s = n < 0 ? '-' : '';
-    if (!a) return 'Rp 0';
-    if (a >= 1e12) return s + 'Rp ' + dec(potong(a / 1e12, 2), 2) + ' T';
-    if (a >= 1e9) return s + 'Rp ' + dec(potong(a / 1e9, 2), 2) + ' M';
-    if (a >= 1e4) return s + 'Rp ' + dec(potong(a / 1e6, 2), 2) + ' Jt';
-    return s + 'Rp ' + num(a);
-  }
+  /** Nominal tabel (v1.9: sama dengan rpS) — Rp 999.568.274 → "Rp. 999,5 Jt", Rp 1 M → "Rp. 1,0 M". */
+  function rpJ(n) { return rpS(n); }
   function rpParts(n) {           // {angka, satuan} untuk KPI besar
     const s = rpS(n, { long: true });
-    const m = s.match(/^(-?Rp [\d.,]+)\s?(.*)$/);
+    const m = s.match(/^(-?Rp\. [\d.,]+)\s?(.*)$/);
     return m ? { a: m[1], u: m[2] } : { a: s, u: '' };
   }
   const pct = (n, d = 1) => dec(n, d) + '%';

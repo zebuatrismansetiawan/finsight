@@ -52,7 +52,9 @@ const M = (() => {
         jw: c.jw === undefined ? '' : String(r[c.jw] || ''), bt: c.bt === undefined ? '' : String(r[c.bt] || ''), sx: c.sx === undefined ? 0 : +r[c.sx] || 0,   // v1.3
         tb: c.tb === undefined ? '' : String(r[c.tb] || ''), un: c.un === undefined ? '' : String(r[c.un] || ''), np: c.np === undefined ? '' : String(r[c.np] || ''),   // v1.5
         sg: c.sg === undefined ? '' : String(r[c.sg] || ''), hm: c.hm === undefined ? 0 : +r[c.hm] || 0,
-        pu: c.pu === undefined ? '' : String(r[c.pu] || '')                                                    // v1.6: Perusahaan (tempat kerja KUR PMI)
+        pu: c.pu === undefined ? '' : String(r[c.pu] || ''),                                                   // v1.6: Perusahaan (tempat kerja KUR PMI)
+        bg: c.bg === undefined || r[c.bg] === '' || r[c.bg] === null || r[c.bg] === undefined ? '' : +r[c.bg] || '',   // v1.9: suku bunga (%)
+        rs: c.rs === undefined ? '' : String(r[c.rs] || '')                                                    // v1.9: restrukturisasi
       };
       // v1.3: id = CIF (Debitur Umum) / Rek Afil (KUR PMI); nomor rekening pinjaman tetap dari Rek_Pinjaman
       o.rek = o.rp || o.il || (c.jw === undefined ? o.id : '');
@@ -176,7 +178,7 @@ const SEG = (() => {
 // ============================================================================
 //  APLIKASI
 // ============================================================================
-const VERSI_APP = '1.8.0';   // versi frontend (config.js milik Anda tidak perlu diubah)
+const VERSI_APP = '1.9.0';   // versi frontend (config.js milik Anda tidak perlu diubah)
 const App = (() => {
   const { $, $$, esc, ic } = U;
   let halaman = 'dashboard';
@@ -434,9 +436,18 @@ const App = (() => {
   }
   /** v1.7: menu Pipeline dengan sub halaman SME (RM) & SBP (PRM/ARM). */
   function navPipeline(m) {
-    return `<div class="nav-g akar" data-grp="pip"><div class="nav-r"><a href="#/pipeline" data-nav="pipeline" class="nav-i" title="${esc(m[1])}">${ic(m[2], 19)}<span class="nav-t">${esc(m[1])}</span><span class="nav-badge">Baru</span></a>
+    const segs = segPipeline();                   // v1.9: RM → Pipeline SME saja, PRM/ARM → Pipeline SBP saja
+    return `<div class="nav-g akar" data-grp="pip"><div class="nav-r"><a href="#/pipeline${segs.length === 1 ? '?seg=' + segs[0] : ''}" data-nav="pipeline" class="nav-i" title="${esc(m[1])}">${ic(m[2], 19)}<span class="nav-t">${esc(m[1])}</span></a>
       <button type="button" class="nav-tg" data-g="navtg" data-k="pip" aria-label="Buka/ciutkan Pipeline" aria-expanded="false">${ic('down', 15)}</button></div>
-      <div class="nav-sub">${['SME', 'SBP'].map((g) => `<a href="#/pipeline?seg=${g}" class="nav-s" data-sub="pipeline|${g}|">${ic(g === 'SME' ? 'building' : 'store', 15)}<span>Pipeline ${g} <small class="muted">${g === 'SME' ? 'RM' : 'PRM/ARM'}</small></span></a>`).join('')}</div></div>`;
+      <div class="nav-sub">${segs.map((g) => `<a href="#/pipeline?seg=${g}" class="nav-s" data-sub="pipeline|${g}|">${ic(g === 'SME' ? 'building' : 'store', 15)}<span>Pipeline ${g}</span></a>`).join('')}</div></div>`;
+  }
+  /** v1.9: segmen pipeline yang boleh dibuka peran ini (sama dengan server): RM → SME, PRM / ARM → SBP, lainnya → keduanya. */
+  function segPipeline() {
+    const p = String((S.me && S.me.peran) || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    if (!p || p === 'admin') return ['SME', 'SBP'];
+    if (/(^|[^a-z])(prm|arm)([^a-z]|$)/.test(p) || /program relationship|assistant relationship|account relationship/.test(p)) return ['SBP'];
+    if (p === 'rm' || /^rm([^a-z]|$)/.test(p) || /(^|[^a-z])relationship manager/.test(p)) return ['SME'];
+    return ['SME', 'SBP'];
   }
   /** Parameter rute (#/debitur?seg=SME&pr=CCC). */
   function param() { const q = (location.hash || '').split('?')[1] || ''; const o = {}; q.split('&').forEach((x) => { const [k, v] = x.split('='); if (k) o[k] = decodeURIComponent(v || ''); }); return o; }
@@ -625,8 +636,8 @@ const App = (() => {
     const L = (S.ds && S.ds.tgls) || [], t = tglAktif();
     if (!L.length) return `<span class="tgl-btn statis" title="Tanggal base data belum diisi — petakan kolom Tanggal Base Data di Pengaturan → Import Data">${ic('calendar', 16)}<span class="tgl-t"><small>Posisi data</small><b>${esc(U.tgl(S.hariIni))}</b></span></span>`;
     const baru = !S.tglPilih || t === L[0].t;
-    return `<button type="button" class="tgl-btn ${baru ? '' : 'lama'}" data-g="tgl" aria-haspopup="true" title="Pilih tanggal base data"><span class="tgl-ic">${ic('calendar', 17)}</span>
-      <span class="tgl-t"><small>Posisi data</small><b class="tnum">${esc(U.tgl(t))}</b></span><em class="tgl-b">${baru ? 'Terbaru' : 'Riwayat'}</em><span class="tgl-n">${U.num(L.length)} tgl</span>${ic('down', 14)}</button>`;
+    return `<button type="button" class="tgl-btn ${baru ? '' : 'lama'}" data-g="tgl" aria-haspopup="true" title="${baru ? 'Posisi data terbaru' : 'Posisi data riwayat'} — ${U.num(L.length)} tanggal tersedia. Klik untuk memilih tanggal base data"><span class="tgl-ic">${ic('calendar', 17)}</span>
+      <span class="tgl-t"><small>Posisi data</small><b class="tnum">${esc(U.tgl(t))}</b></span>${ic('down', 14)}</button>`;   // v1.9: tanpa label Terbaru & jumlah tanggal
   }
   /** Banner saat melihat tanggal lama. */
   function bannerTgl() {
@@ -826,6 +837,13 @@ const App = (() => {
     drop.classList.add('show');
   }
 
+  /** v1.9: suku bunga (% per tahun) → "8,5%" / "6%"; kosong → tanda —. */
+  function sukuBunga(v) {
+    const n = Number(v);
+    if (v === '' || v === null || v === undefined || !isFinite(n) || n <= 0) return '<span class="muted">—</span>';
+    return esc(new Intl.NumberFormat('id-ID', { maximumFractionDigits: 3 }).format(n) + '%');
+  }
+
   // ---------- Detail debitur (panel samping) ----------
   function detail(id) {
     if (String(id).indexOf('G:') === 0) { const g = S.grupDeb && S.grupDeb[id]; if (g) return detailGrup(g); }
@@ -847,23 +865,24 @@ const App = (() => {
         <div class="span2"><span>Perusahaan</span><b>${d.pu ? esc(d.pu) : '<span class="muted">Belum diisi</span>'}</b></div>
         <div class="span2"><span>Mitra KUR PMI (PT)</span><b>${d.pt ? esc(UI.namaPt(d.pt)) : '<span class="muted">Belum diisi</span>'}</b></div>
         <div><span>Jangka waktu</span><b>${d.jw ? esc(d.jw) : '<span class="muted">—</span>'}</b></div>
+        <div><span>Suku bunga</span><b class="tnum">${sukuBunga(d.bg)}</b></div>
         <div><span>Batch</span><b>${d.bt ? esc(d.bt) : '<span class="muted">—</span>'}</b></div>
-        <div class="span2"><span>Rek afiliasi (kunci)</span><b class="tnum">${d.ra ? esc(d.ra) : '<span class="muted">Belum diisi</span>'}</b></div>
+        <div><span>Rek afiliasi (kunci)</span><b class="tnum">${d.ra ? esc(d.ra) : '<span class="muted">Belum diisi</span>'}</b></div>
       </div>
       ${!d.sx && S.ds && S.ds.sumberPmi ? `<p class="muted sm">${ic('info', 12)} Rek Afil ini belum ditemukan di spreadsheet KUR PMI.</p>` : ''}` : ''}
       <div class="dt-grid">
         <div><span>Rek pinjaman</span><b class="tnum">${d.rek ? esc(d.rek) : '<span class="muted">Belum diisi</span>'}</b></div>
         ${pmi ? `<div><span>CIF</span><b class="tnum">${d.cif ? esc(d.cif) : '<span class="muted">—</span>'}</b></div>` : `<div><span>Rek afiliasi</span><b class="tnum">${d.ra ? esc(d.ra) : '<span class="muted">Belum diisi</span>'}</b></div>`}
-        <div><span>Plafon</span><b class="tnum">${U.rp(d.pl)}</b></div>
+        <div><span>Maks Kredit</span><b class="tnum">${U.rp(d.pl)}</b></div>
         <div><span>Baki debet</span><b class="tnum">${U.rp(d.bd)}</b></div>
-        <div class="span2"><span>Utilisasi plafon</span><div class="bar"><i style="width:${Math.min(100, util)}%"></i></div><small class="tnum">${U.pct(util)}</small></div>
+        <div class="span2"><span>Utilisasi maks kredit</span><div class="bar"><i style="width:${Math.min(100, util)}%"></i></div><small class="tnum">${U.pct(util)}</small></div>
         <div><span>Angsuran</span><b class="tnum">${U.rp(d.an)}</b></div>
         <div><span>Jatuh tempo</span><b>${U.tgl(d.jt)}</b>${UI.jtInfo(d)}</div>
         <div><span>Saldo blokir</span><b class="tnum ${d.fBlokir ? 'neg' : ''}">${d.sb === null ? 'Kosong' : U.rp(d.sb)}</b></div>
         <div><span>Saldo akhir</span><b class="tnum ${d.fSaldo ? 'neg' : ''}">${U.rp(d.sa)}</b></div>
         <div><span>Kol. awal bulan</span><b>${d.kl ? 'Kol. ' + d.kl : '—'}</b>${d.mv ? `<small class="${d.mv > 0 ? 'neg' : 'pos'}">${d.mv > 0 ? 'Turun' : 'Naik'} ${Math.abs(d.mv)} tingkat</small>` : ''}</div>
         <div><span>Tgl booking</span><b>${d.tb ? U.tgl(d.tb) : '<span class="muted">—</span>'}</b></div>
-        ${pmi ? '' : `<div><span>Jangka waktu</span><b>${d.jw ? esc(d.jw) : '<span class="muted">—</span>'}</b></div>`}
+        ${pmi ? '' : `<div><span>Jangka waktu</span><b>${d.jw ? esc(d.jw) : '<span class="muted">—</span>'}</b></div><div><span>Suku bunga</span><b class="tnum">${sukuBunga(d.bg)}</b></div>`}
         <div class="span2 dt-hp" id="dtHp"><span>No. HP debitur</span>${hpIsi(d)}</div>
         ${d.pic ? `<div><span>Kontak (PIC)</span><b>${esc(d.pic)}</b></div>` : ''}
         ${d.un ? `<div><span>Unit</span><b>${esc(SEG.namaUnit(d.un))}</b></div>` : ''}
@@ -894,7 +913,7 @@ const App = (() => {
     const rek = (d) => `<div class="dt-ln ${d.aktif ? '' : 'off'}">
         <div class="dt-ln-h"><b class="tnum">${d.rek ? esc(d.rek) : '<span class="muted">Rek belum diisi</span>'}</b>${UI.prod(d.pr)}${d.aktif ? UI.kol(d.kol, true) : UI.status(d.st)}</div>
         <div class="dt-grid dt-sm">
-          <div><span>Plafon</span><b class="tnum">${U.rp(d.pl)}</b></div>
+          <div><span>Maks Kredit</span><b class="tnum">${U.rp(d.pl)}</b></div>
           <div><span>Baki debet</span><b class="tnum ${d.kol === 5 ? 'neg' : ''}">${U.rp(d.bd)}</b></div>
           <div><span>Angsuran</span><b class="tnum">${U.rp(d.an)}</b></div>
           <div><span>Jatuh tempo</span><b>${U.tgl(d.jt)}</b>${UI.jtInfo(d)}</div>
@@ -903,7 +922,8 @@ const App = (() => {
           <div><span>Kol. awal bulan</span><b>${d.kl ? 'Kol. ' + d.kl : '—'}</b>${d.mv ? `<small class="${d.mv > 0 ? 'neg' : 'pos'}">${d.mv > 0 ? 'Turun' : 'Naik'} ${Math.abs(d.mv)} tingkat</small>` : ''}</div>
           <div><span>Tgl booking</span><b>${d.tb ? U.tgl(d.tb) : '<span class="muted">—</span>'}</b></div>
           <div><span>Jangka waktu</span><b>${d.jw ? esc(d.jw) : '<span class="muted">—</span>'}</b></div>
-          ${d.ra ? `<div class="${d.jw ? '' : 'span2'}"><span>Rek afiliasi</span><b class="tnum">${esc(d.ra)}</b></div>` : ''}
+          <div><span>Suku bunga</span><b class="tnum">${sukuBunga(d.bg)}</b></div>
+          ${d.ra ? `<div class="span2"><span>Rek afiliasi</span><b class="tnum">${esc(d.ra)}</b></div>` : ''}
         </div></div>`;
     const body = `
       <div class="dt-head"><span class="avatar lg" style="--c:${(S.prodMap[d0.pr] || {}).warna || '#64748B'}">${esc(U.inisial(g.nm))}</span>
@@ -912,9 +932,9 @@ const App = (() => {
       ${g.risiko ? `<div class="alert alert-neg">${ic('alert', 16)}<div><b>Berisiko gagal bayar</b> — ${L.filter((d) => d.risiko).length} rekening dengan saldo kurang / blokir kosong. Kekurangan ${U.rp(g.kurang)}.</div></div>` : ''}
       <h5 class="dt-sub">Total ${U.num(L.length)} rekening</h5>
       <div class="dt-grid">
-        <div><span>Total plafon</span><b class="tnum">${U.rp(g.pl)}</b></div>
+        <div><span>Total maks kredit</span><b class="tnum">${U.rp(g.pl)}</b></div>
         <div><span>Total baki debet</span><b class="tnum">${U.rp(g.bd)}</b></div>
-        <div class="span2"><span>Utilisasi plafon</span><div class="bar"><i style="width:${Math.min(100, util)}%"></i></div><small class="tnum">${U.pct(util)}</small></div>
+        <div class="span2"><span>Utilisasi maks kredit</span><div class="bar"><i style="width:${Math.min(100, util)}%"></i></div><small class="tnum">${U.pct(util)}</small></div>
         <div><span>Total angsuran</span><b class="tnum">${U.rp(g.an)}</b></div>
         <div><span>Jatuh tempo terdekat</span><b>${U.tgl(g.jt)}</b>${UI.jtInfo(g)}</div>
         <div><span>Total saldo blokir</span><b class="tnum ${g.fBlokir ? 'neg' : ''}">${g.sb === null ? 'Kosong' : U.rp(g.sb)}</b></div>
@@ -1092,7 +1112,7 @@ const App = (() => {
     } else mulai();
   }
 
-  return { init, mulai, render, go, detail, blastKe, param, segarNav, pilihTgl, tglChip, bannerTgl, tglTerbaru, tglAktif, eksporXlsx, eksporPdf, cetak, kosong, muatData, muatLog, simpanLokal, terapkanBoot, hapusLokal, tutupPopover, get halaman() { return halaman; }, logoSvg, logoHtml, brand, simpanBrand, segarBrand, pasangFavicon, aksesKu, boleh, labelPeran, keluarPaksa, aktif: () => Idle.reset(), Sync: () => Sync };
+  return { init, mulai, render, go, detail, blastKe, param, segarNav, pilihTgl, tglChip, bannerTgl, tglTerbaru, tglAktif, eksporXlsx, eksporPdf, cetak, kosong, muatData, muatLog, simpanLokal, terapkanBoot, hapusLokal, tutupPopover, popover, segPipeline, get halaman() { return halaman; }, logoSvg, logoHtml, brand, simpanBrand, segarBrand, pasangFavicon, aksesKu, boleh, labelPeran, keluarPaksa, aktif: () => Idle.reset(), Sync: () => Sync };
 })();
 
 document.addEventListener('DOMContentLoaded', App.init);

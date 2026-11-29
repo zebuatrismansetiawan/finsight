@@ -40,7 +40,7 @@ const Laporan = (() => {
     if (k.t === 'no') return { v: U.num(i + 1) };
     const p = k.p ? k.p(d, i) : (k.x ? k.x(d, i) : '');
     const o = p && typeof p === 'object' && !Array.isArray(p) ? p : { v: p };
-    if (k.t === 'rp' && typeof o.v === 'number') o.v = U.rpJ(o.v);         // v1.5: Juta / M, 2 desimal dipotong
+    if (k.t === 'rp' && typeof o.v === 'number') o.v = U.rpJ(o.v);         // v1.9: Rp. x,x Jt / M (1 desimal dipotong)
     if (k.t === 'num' && typeof o.v === 'number') o.v = U.num(o.v);
     if (k.t === 'pct' && typeof o.v === 'number') o.v = U.pct(o.v * 100);
     if (k.t === 'tgl' && /^\d{4}-\d{2}-\d{2}/.test(o.v || '')) o.v = U.tgl2(o.v);
@@ -107,15 +107,14 @@ table{border-collapse:collapse}
 .chip.r-neg{color:#BE123C;background:#FFE4E6}.chip.r-warn{color:#B45309;background:#FEF3C7;margin-top:1px}
 .tagih .garis{background:#E11D48;border-right-color:#DB2777}.tagih .kop .lbl{color:#E11D48}.tagih .ring td{background:#FFF1F2;border-color:#FECDD3}.tagih .ring .kl{color:#9F1239}
 .tagih .data th{background:#FFF1F2;color:#881337;border-bottom-color:#E11D48}.tagih .ring td:nth-child(2) .kv{color:#BE123C}
+.bag{margin:14px 0 6px;font-size:9.5pt;font-weight:bold;color:#831843;border-left:3px solid #DB2777;padding-left:7px;page-break-after:avoid}
 .ft{margin-top:10px;font-size:6.6pt;color:#94A3B8;border-top:1px solid #EEEDF5;padding-top:5px}
 .ft b{color:#64748B}`;
 
-  function html(spec, logo) {
-    const st = S.setting || {}, b = App.brand();
-    const kol = spec.kolom.map(tipe);
-    const data = spec.data.slice(0, spec.maks || 1e9);
-    const lanskap = spec.orientasi ? spec.orientasi === 'landscape' : kol.length > 7;
-    const ins = [b.sub, st.NAMA_INSTITUSI, st.NAMA_CABANG].filter(Boolean).join(' • ');
+  /** Tabel data (thead + tbody + tfoot total) untuk 1 bagian laporan. */
+  function tabelHtml(kolom, semua, maks, satuan) {
+    const kol = kolom.map(tipe);
+    const data = semua.slice(0, maks || 1e9);
     const th = kol.map((k) => `<th class="a-${k.a}">${esc(k.h)}</th>`).join('');
     const tb = data.map((d, i) => '<tr>' + kol.map((k) => {
       const o = selHtml(k, d, i);
@@ -126,10 +125,21 @@ table{border-collapse:collapse}
     if (kol.some((k) => k.sum)) {
       const iLbl = kol.findIndex((k) => !k.sum && k.t !== 'no');
       tf = '<tfoot><tr>' + kol.map((k, i) => {
-        if (k.sum) { const t = spec.data.reduce((s, d, j) => { const v = k.x(d, j); return s + (Number(v && typeof v === 'object' ? v.v : v) || 0); }, 0); return `<td class="a-r">${esc(k.t === 'rp' ? U.rpJ(t) : U.num(t))}</td>`; }
-        return i === iLbl ? `<td>Total (${U.num(spec.data.length)} ${esc(spec.satuan || 'baris')})</td>` : '<td></td>';
+        if (k.sum) { const t = semua.reduce((s, d, j) => { const v = k.x(d, j); return s + (Number(v && typeof v === 'object' ? v.v : v) || 0); }, 0); return `<td class="a-r">${esc(k.t === 'rp' ? U.rpJ(t) : U.num(t))}</td>`; }
+        return i === iLbl ? `<td>Total (${U.num(semua.length)} ${esc(satuan || 'baris')})</td>` : '<td></td>';
       }).join('') + '</tr></tfoot>';
     }
+    return { html: `<table class="data"><thead><tr>${th}</tr></thead><tbody>${tb}</tbody>${tf}</table>`, n: data.length };
+  }
+
+  function html(spec, logo) {
+    const st = S.setting || {}, b = App.brand();
+    const kol = spec.kolom.map(tipe);
+    const lanskap = spec.orientasi ? spec.orientasi === 'landscape' : kol.length > 7;
+    const ins = [b.sub, st.NAMA_INSTITUSI, st.NAMA_CABANG].filter(Boolean).join(' • ');
+    const utama = tabelHtml(spec.kolom, spec.data, spec.maks, spec.satuan);
+    // v1.9: bagian tambahan (mis. Kualitas Kredit: per produk & pergerakan Kol.) — judul + tabel
+    const bagian = (spec.bagian || []).filter((x) => x && x.data && x.data.length).map((x) => `<div class="bag">${esc(x.judul)}</div>` + tabelHtml(x.kolom, x.data, spec.maks, x.satuan).html).join('');
     const ring = (spec.ringkasan || []).slice(0, 6);
     return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(spec.judul)}</title><style>${CSS.replace('__ORI__', lanskap ? 'landscape' : 'portrait')}</style></head><body${spec.tema ? ` class="${esc(spec.tema)}"` : ''}>
 <table class="kop"><tr>${logo ? `<td class="kl"><img class="logo" src="${logo}" alt=""></td>` : ''}<td class="kn"><div class="app">${esc(b.nama)}</div><div class="ins">${esc(ins || 'Monitoring Portofolio Kredit & Penagihan')}</div></td>
@@ -137,8 +147,8 @@ table{border-collapse:collapse}
 <div class="garis"></div>
 <table class="meta"><tr><td><b>Filter:</b> ${esc(spec.filter || 'Semua data')}</td><td class="r"><b>Dicetak:</b> ${esc(metaCetak())}</td></tr></table>
 ${ring.length ? `<table class="ring"><tr>${ring.map((r) => `<td><div class="kl">${esc(r[0])}</div><div class="kv">${esc(r[1])}</div></td>`).join('')}</tr></table>` : ''}
-<table class="data"><thead><tr>${th}</tr></thead><tbody>${tb}</tbody>${tf}</table>
-<div class="ft"><b>Dokumen internal — RAHASIA.</b> ${U.num(data.length)} baris${spec.data.length > data.length ? ` (dibatasi dari ${U.num(spec.data.length)} — gunakan Excel untuk data lengkap)` : ''} • Dibuat otomatis oleh ${esc(b.nama)} v${esc(typeof VERSI_APP !== 'undefined' ? VERSI_APP : '')}</div>
+${utama.html}${bagian}
+<div class="ft"><b>Dokumen internal — RAHASIA.</b> ${U.num(utama.n)} baris${spec.data.length > utama.n ? ` (dibatasi dari ${U.num(spec.data.length)} — gunakan Excel untuk data lengkap)` : ''} • Dibuat otomatis oleh ${esc(b.nama)} v${esc(typeof VERSI_APP !== 'undefined' ? VERSI_APP : '')}</div>
 </body></html>`;
   }
 
@@ -159,16 +169,18 @@ ${ring.length ? `<table class="ring"><tr>${ring.map((r) => `<td><div class="kl">
   }
 
   // ---------- PDF (server) ----------
+  /** Mengembalikan true bila PDF berhasil dibuat (v1.9: dipakai tombol Unduh untuk fase selesai/gagal). */
   async function pdf(spec, btn) {
-    if (!spec.data.length) return U.toast('Tidak ada data untuk diekspor.', 'warn');
-    if (Api.DEMO) { U.toast('Mode demo: PDF dibuat lewat dialog cetak (pilih "Simpan sebagai PDF").', 'info', 5000); return cetak(spec); }
+    if (!spec.data.length) { U.toast('Tidak ada data untuk diekspor.', 'warn'); return false; }
+    if (Api.DEMO) { U.toast('Mode demo: PDF dibuat lewat dialog cetak (pilih "Simpan sebagai PDF").', 'info', 5000); await cetak(spec); return true; }
     if (btn) { btn.disabled = true; btn.dataset.l = btn.innerHTML; btn.innerHTML = '<span class="spin"></span> Membuat PDF…'; }
     const doc = html(Object.assign({}, spec, { maks: MAKS_PDF }), await logoPng());
     const r = await Api.call('ekspor.pdf', { judul: spec.judul, html: doc, jumlah: Math.min(spec.data.length, MAKS_PDF), filter: spec.filter }, { timeout: 120000 });
     if (btn) { btn.disabled = false; btn.innerHTML = btn.dataset.l; }
-    if (!r.success) return U.toast(r.message, 'err');
+    if (!r.success) { U.toast(r.message, 'err'); return false; }
     U.unduh(U.b64ToBlob(r.data.base64, 'application/pdf'), r.data.nama);
     U.toast(r.data.url ? 'PDF diunduh & tersimpan di folder Drive “Ekspor Laporan”.' : 'PDF diunduh.', 'ok', 5000);
+    return true;
   }
 
   // ---------- Excel ----------
@@ -193,7 +205,7 @@ ${ring.length ? `<table class="ring"><tr>${ring.map((r) => `<td><div class="kl">
     return { app: b.nama, ins: [b.sub, st.NAMA_INSTITUSI, st.NAMA_CABANG].filter(Boolean).join(' • '), dicetak: metaCetak(), warnaProd: (k) => hex(UI.warnaProd(k)), muda, KOLW, STW };
   }
   function xlsx(spec) {
-    if (!spec.data.length) return U.toast('Tidak ada data untuk diekspor.', 'warn');
+    if (!spec.data.length) { U.toast('Tidak ada data untuk diekspor.', 'warn'); return false; }
     const umum = umumXlsx();
     const sheets = [lembar(spec, spec.lembar || spec.judul)].concat((spec.lembarLain || []).map((x) => lembar(Object.assign({ filter: spec.filter }, x), x.lembar || x.judul)));
     const blob = XLSX.build(sheets, umum);
@@ -201,31 +213,33 @@ ${ring.length ? `<table class="ring"><tr>${ring.map((r) => `<td><div class="kl">
     U.unduh(blob, nama);
     Api.call('ekspor.catat', { jenis: 'xlsx', judul: spec.judul, jumlah: spec.data.length, filter: spec.filter });
     U.toast(`Excel “${nama}” diunduh (${U.num(spec.data.length)} baris).`, 'ok');
+    return true;
   }
 
-  /** Kolom standar debitur (sama dengan tabel Daftar Debitur di aplikasi). */
-  function kolomDebitur(opsi = {}) {
+  /** v1.9 — kolom ekspor Daftar Debitur (Excel, PDF & Cetak): No, Nama Debitur, Rek Pinjaman, Rek Afil, Produk, Maks Kredit,
+   *  Baki Debet, Kol, Tgl Booking, Jatuh Tempo, Angsuran, Saldo Blokir, Saldo Akhir, Restrukturisasi, Status. */
+  function kolomDebitur() {
     const kontak = (d) => [d.wa, d.pic].filter(Boolean).join(' • ');
-    const k = [
+    const restruk = (d) => (d.grup ? (d.grup.some((z) => /^ya/i.test(z.rs || '')) ? 'Ya' : (d.grup.map((z) => z.rs).find(Boolean) || '')) : (d.rs || ''));
+    return [
       { h: 'No', t: 'no' },
-      { h: 'Nama Debitur', t: 'ent', x: (d) => d.nm + '\n' + kontak(d), p: (d) => ({ v: d.nm, l2: kontak(d) }) },
+      { h: 'Nama Debitur', t: 'ent', x: (d) => d.nm + (kontak(d) ? '\n' + kontak(d) : ''), p: (d) => ({ v: d.nm, l2: kontak(d) }) },
       // v1.6: debitur SME per CIF (beberapa rekening) → semua rekening ditulis
       { h: 'Rek Pinjaman', t: 'rek', x: (d) => (d.grup ? d.grup.map((z) => z.rek).filter(Boolean).join(', ') : d.rek || '') },
       { h: 'Rek Afil', t: 'rek', x: (d) => (d.grup ? Array.from(new Set(d.grup.map((z) => z.ra).filter((v) => v && !/^0+$/.test(v)))).join(', ') || d.ra || '' : d.ra || '') },
-      opsi.pt ? null : { h: 'Produk', t: 'prod', x: (d) => (d.prs ? d.prs.join(', ') : d.pr) },   // v1.6: KUR PMI tanpa kolom PT (Perusahaan di Detail)
-      opsi.pt ? { h: 'Batch', t: 'teks', w: 11, x: (d) => d.bt || '' } : null,
-      opsi.pt ? { h: 'Jangka Waktu', t: 'teks', w: 12, x: (d) => d.jw || '' } : null,
-      { h: 'Plafon', t: 'rp', sum: true, x: (d) => d.pl },
+      { h: 'Produk', t: 'prod', x: (d) => (d.prs ? d.prs.join(', ') : d.pr) },
+      { h: 'Maks Kredit', t: 'rp', sum: true, x: (d) => d.pl },
       { h: 'Baki Debet', t: 'rp', sum: true, x: (d) => d.bd, p: (d) => ({ v: U.rpJ(d.bd), c: 'b' + (d.kol === 5 ? ' neg' : '') }) },
+      { h: 'Kol', t: 'kol', x: (d) => (d.aktif ? d.kol : '') },
+      { h: 'Tgl Booking', t: 'tgl', x: (d) => d.tb || '' },
+      { h: 'Jatuh Tempo', t: 'tgl', x: (d) => d.jt, p: (d) => ({ v: d.jt ? U.tgl2(d.jt) : '', l2: jtTeks(d) }) },
       { h: 'Angsuran', t: 'rp', sum: true, x: (d) => d.an },
       { h: 'Saldo Blokir', t: 'rp', sum: true, x: (d) => (d.sb === null || d.sb === undefined ? (d.aktif ? { v: 'Kosong', c: 'neg' } : '') : (d.fBlokir ? { v: d.sb, c: 'neg' } : d.sb)),
         p: (d) => (d.sb === null || d.sb === undefined ? (d.aktif ? { v: 'Kosong', c: 'neg' } : '') : { v: U.rpJ(d.sb), c: d.fBlokir ? 'neg' : '' }) },
       { h: 'Saldo Akhir', t: 'rp', sum: true, x: (d) => (d.fSaldo ? { v: d.sa, c: 'neg' } : d.sa), p: (d) => ({ v: U.rpJ(d.sa), c: d.fSaldo ? 'neg' : '' }) },
-      { h: 'Jatuh Tempo', t: 'tgl', x: (d) => d.jt, p: (d) => ({ v: d.jt ? U.tgl2(d.jt) : '', l2: jtTeks(d) }) },
-      { h: 'Kol', t: 'kol', x: (d) => (d.aktif ? d.kol : '') },
+      { h: 'Restrukturisasi', t: 'teks', w: 15, x: (d) => restruk(d), p: (d) => { const v = restruk(d); return { v, c: /^ya/i.test(v) ? 'warn b' : '' }; } },
       { h: 'Status', t: 'status', x: (d) => d.st }
-    ].filter(Boolean);
-    return k;
+    ];
   }
   function jtTeks(d) {
     if (!d.aktif || d.dd === null || d.dd === undefined) return '';

@@ -11,7 +11,7 @@
   const P = Pages.pengaturan;
   const { esc, ic } = U;
   const FIELD_PT = [['nm', 'Nama Debitur'], ['pu', 'Perusahaan (tempat kerja)'], ['ra', 'Rek Afil'], ['rp', 'Rek Pinjaman'], ['cif', 'CIF'], ['wa', 'No. HP'], ['pic', 'Kontak (PIC)'],
-    ['pl', 'Plafon'], ['bd', 'Baki Debet'], ['an', 'Angsuran'], ['sb', 'Saldo Blokir'], ['sa', 'Saldo Akhir'], ['jt', 'Jatuh Tempo'], ['tb', 'Tgl Booking'],
+    ['pl', 'Maks Kredit'], ['bd', 'Baki Debet'], ['an', 'Angsuran'], ['sb', 'Saldo Blokir'], ['sa', 'Saldo Akhir'], ['jt', 'Jatuh Tempo'], ['tb', 'Tgl Booking'],
     ['kol', 'Kol'], ['st', 'Status'], ['bt', 'Batch'], ['jw', 'Jangka Waktu'], ['un', 'Unit'], ['np', 'NPP RM']];
   const KUNCI_PT = [['auto', 'Otomatis (Rek Afil → Rek Pinjaman → CIF)'], ['ra', 'Rek Afil'], ['rp', 'Rek Pinjaman'], ['cif', 'CIF']];
   const normSh = (x) => String(x || '').toLowerCase().replace(/^\s*p\.?\s*t\.?\s+/, '').replace(/[^a-z0-9]/g, '');
@@ -110,7 +110,7 @@
     kartuCekNpp() {
       const R = this.akCekR, nppIsi = this.akCekNpp || '';
       const rp = (n) => U.rpJ(n);
-      const tabel = (L) => `<div class="tbl-wrap"><table class="tbl sm"><thead><tr><th>Produk</th><th class="num">Rekening</th><th class="num">CIF</th><th class="num">Plafon</th><th class="num">Baki debet</th><th class="num">SME</th><th class="num">SBP</th></tr></thead><tbody>
+      const tabel = (L) => `<div class="tbl-wrap"><table class="tbl sm"><thead><tr><th>Produk</th><th class="num">Rekening</th><th class="num">CIF</th><th class="num">Maks Kredit</th><th class="num">Baki debet</th><th class="num">SME</th><th class="num">SBP</th></tr></thead><tbody>
         ${L.map((x) => `<tr><td>${UI.prod(x.pr)}</td><td class="num tnum">${U.num(x.n)}</td><td class="num tnum">${U.num(x.cif)}</td><td class="num tnum">${rp(x.pl)}</td><td class="num tnum">${rp(x.bd)}</td><td class="num tnum">${U.num(x.sme)}</td><td class="num tnum">${U.num(x.sbp)}</td></tr>`).join('')}
         <tr class="tot"><td><b>Total</b></td><td class="num tnum"><b>${U.num(L.reduce((s, x) => s + x.n, 0))}</b></td><td class="num tnum">${U.num(L.reduce((s, x) => s + x.cif, 0))}</td><td class="num tnum"><b>${rp(L.reduce((s, x) => s + x.pl, 0))}</b></td><td class="num tnum"><b>${rp(L.reduce((s, x) => s + x.bd, 0))}</b></td><td></td><td></td></tr></tbody></table></div>`;
       let isi = '';

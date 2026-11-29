@@ -579,7 +579,7 @@ body.is-login { background: radial-gradient(900px 520px at 85% -10%, rgba(244,63
   .top { padding: 0 12px; gap: 8px; } .gsearch input { height: 38px; font-size: 13px; } .gsearch kbd { display: none; }
   .top-r { gap: 6px; } .per-btn { padding: 0 10px; height: 38px; } .prof .ic { display: none; }
   .view { padding: 14px 12px; gap: 14px; } .demo-bar { margin: 10px 12px 0; }
-  .ph h1, .hero h1 { font-size: 22px; line-height: 28px; } .ph-a { width: 100%; } .ph-a .btn { flex: 1 1 auto; }
+  .ph h1, .hero h1 { font-size: 22px; line-height: 28px; } .ph-a { width: 100%; } .ph-a .btn { flex: 1 1 auto; } .ph-a .dlb { flex: 1 1 auto; justify-content: center; }
   .g3, .g4 { grid-template-columns: 1fr 1fr; gap: 12px; } .g5 { grid-template-columns: 1fr 1fr; gap: 12px; } .grid { gap: 12px; }
   .kpi { padding: 14px; } .kpi-v { font-size: 22px; line-height: 28px; } .kpi-v small { font-size: 12px; } .kpi-ic { width: 38px; height: 38px; border-radius: 12px; } .kpi-f { flex-direction: column; gap: 2px; }
   .kpi-top { margin-bottom: 10px; } .kpi-top .dl, .kpi-top .badge-w, .kpi-top .badge-i { font-size: 10px; padding: 2px 6px; }
@@ -602,7 +602,7 @@ body.is-login { background: radial-gradient(900px 520px at 85% -10%, rgba(244,63
 @media print {
   @page { size: A4 landscape; margin: 12mm; }
   body { background: #fff; font-size: 10px; }
-  .side, .top, .foot, .blob, .demo-bar, .bnav, .ph-a, .fbar, .bbar, .pager, .acts, .sync-banner, .floatbar, #toasts, .tip, .mini-kpi, .deb-kpi, td input, th .sa, .btn, .btn-icon { display: none !important; }
+  .side, .top, .foot, .blob, .demo-bar, .bnav, .ph-a, .fbar, .bbar, .pager, .acts, .sync-banner, .floatbar, #toasts, .tip, .mini-kpi, .deb-kpi, .dlb, td input, th .sa, .btn, .btn-icon { display: none !important; }
   .main { margin: 0; } .view { padding: 0; } .card { box-shadow: none; border: 0; }
   body::before { content: attr(data-print-title) "\A" attr(data-print-meta); white-space: pre-wrap; display: block; font-size: 10px; color: #64748B; margin: 0 0 10px; }
   .tbl th { position: static; } .tbl td, .tbl th { padding: 4px 6px; } .tbl .w1 { display: none; }
@@ -1063,7 +1063,7 @@ mark.sr-isi { background: #FCE7F3; color: inherit; border-radius: 2px; }
 .t-rek { margin: 2px 0 0; background: color-mix(in srgb, var(--pink-d) 10%, #fff); color: var(--pink-d); font-size: 10.5px; padding: 1px 8px; }
 .ent .t-rek { display: inline-flex; width: fit-content; }
 .rek-more { display: block; font-size: 11px; color: var(--tx2); font-weight: 600; }
-.row-grup td { background-image: linear-gradient(90deg, color-mix(in srgb, var(--pink-d) 4%, transparent), transparent 40%); }
+/* v1.9: baris debitur multi-rekening tanpa gradasi warna (sama dengan baris lain) */
 .dt-lns { display: flex; flex-direction: column; gap: 10px; }
 .dt-ln { border: 1px solid var(--bd); border-radius: 12px; padding: 10px 12px; background: #fff; }
 .dt-ln.off { opacity: .65; }
@@ -1104,7 +1104,7 @@ td.warn { color: var(--warn); font-weight: 600; }
 .pt-m { font-size: 10.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--mut); padding: 10px 10px 4px; }
 .pop-tgl .pop-i em.pos { color: var(--pos-t); font-weight: 700; }
 .tgl-banner { margin-bottom: 14px; } .tgl-banner a { font-weight: 700; white-space: nowrap; }
-.hero-tgl { display: flex; justify-content: flex-end; }
+.hero-tgl { display: flex; justify-content: flex-start; margin-top: 14px; }   /* v1.9: Posisi data di kiri, di bawah judul */
 @media (max-width: 640px) { .tgl-btn { width: 100%; } .tgl-t { flex: 1; } .hero-tgl { width: 100%; } }
 
 /* 2. Pengguna: upliner & aturan sandi */
@@ -1175,3 +1175,29 @@ td.warn { color: var(--warn); font-weight: 600; }
 .xl-ubah li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 1100px) { .xl-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 640px) { .xl-fg { grid-template-columns: minmax(0, 1fr); } .xl-fld.span2 { grid-column: span 1; } .xl-step span { font-size: 11.5px; } }
+
+/* ==========================================================================
+   v1.9 — Tombol Unduh (gaya tombol 3D: panah → putar → centang, pilihan Excel / PDF)
+   ========================================================================== */
+.dlb { position: relative; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px 0 16px; border: 0; border-radius: 10px; font: inherit; font-size: 14px; font-weight: 600; letter-spacing: -.005em; white-space: nowrap; cursor: pointer; user-select: none; -webkit-user-select: none;
+  background: #FAFAFA; color: #404040; outline: none;
+  box-shadow: 0 0 0 1px rgba(0,0,0,.06), 0 1px 1px rgba(0,0,0,.1), 0 2px 4px rgba(0,0,0,.08), inset 0 1px 2px rgba(255,255,255,.4), inset 0 -2px 4px rgba(0,0,0,.08);
+  transition: background-color .3s cubic-bezier(.32,.72,0,1), box-shadow .3s cubic-bezier(.32,.72,0,1), color .3s cubic-bezier(.32,.72,0,1); }
+.dlb:hover { color: #171717; }
+.dlb[data-phase="idle"]:active, .dlb[data-phase="run"] { background: #F5F5F5; box-shadow: 0 0 0 1px rgba(0,0,0,.06), 0 1px 1px rgba(0,0,0,.06), inset 0 1px 2px rgba(0,0,0,.08), inset 0 2px 4px rgba(0,0,0,.04), inset 0 -1px 2px rgba(0,0,0,.05); }
+.dlb[data-phase="run"] { color: #737373; cursor: default; }
+.dlb[data-phase="ok"] { background: #059669; color: #fff; cursor: default;
+  box-shadow: 0 1px 1px rgba(0,0,0,.25), 0 3px 6px rgba(0,0,0,.2), 0 6px 12px rgba(0,0,0,.15), inset 0 1px 2px rgba(255,255,255,.22), inset 0 -3px 6px rgba(0,0,0,.35); }
+.dlb:focus-visible { outline: 2px solid #171717; outline-offset: 2px; }
+.dlb .ic { color: currentColor; }
+.dlb-ic { position: relative; width: 16px; height: 16px; flex: none; }
+.dlb-i { position: absolute; inset: 0; display: grid; place-items: center; font-style: normal; opacity: 0; transition: opacity .3s ease-out; }
+.dlb[data-phase="idle"] .i-idle, .dlb[data-phase="run"] .i-run, .dlb[data-phase="ok"] .i-ok { opacity: 1; }
+.dlb-spin { width: 13px; height: 13px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; }
+.dlb-t { display: grid; }
+.dlb-t > span { grid-column: 1; grid-row: 1; text-align: left; opacity: 0; transition: opacity .2s ease-out; }
+.dlb[data-phase="idle"] .t-idle, .dlb[data-phase="run"] .t-run, .dlb[data-phase="ok"] .t-ok { opacity: 1; transition: opacity .3s ease-out .2s; }
+.dlb-car { display: grid; place-items: center; margin-left: 2px; opacity: .55; transition: opacity .2s; }
+.dlb:not([data-phase="idle"]) .dlb-car { opacity: 0; }
+.pop-dl { min-width: 230px; } .pop-dl .pop-i em { margin-left: auto; font-style: normal; font-size: 11.5px; color: var(--tx2); }
+@media (prefers-reduced-motion: reduce) { .dlb, .dlb-i, .dlb-t > span { transition: none !important; } .dlb-spin { animation: none; } }

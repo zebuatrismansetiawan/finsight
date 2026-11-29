@@ -87,7 +87,7 @@ window.DemoAPI = (() => {
   // v1.7: produk di luar daftar (mis. OTHERS) tidak ditampilkan — hanya dilaporkan di rekonsiliasi
   const LUAR_DEMO = { OTHERS: 18 };
   rows.sort((a, b) => (a[0] < b[0] ? 1 : -1));
-  const COLS = ['id', 'nm', 'cif', 'pic', 'wa', 'wv', 'pr', 'pl', 'bd', 'jt', 'st', 'kol', 'sb', 'sa', 'an', 'oo', 'rm', 'kl', 'rp', 'ra', 'pt', 'il', 'jw', 'bt', 'sx', 'tb', 'un', 'np', 'sg', 'hm', 'pu'];
+  const COLS = ['id', 'nm', 'cif', 'pic', 'wa', 'wv', 'pr', 'pl', 'bd', 'jt', 'st', 'kol', 'sb', 'sa', 'an', 'oo', 'rm', 'kl', 'rp', 'ra', 'pt', 'il', 'jw', 'bt', 'sx', 'tb', 'un', 'np', 'sg', 'hm', 'pu', 'bg', 'rs'];   // v1.9: + bg (suku bunga %), rs (restrukturisasi)
   // v1.6: debitur SME dengan CIF sama & beberapa rekening pinjaman (BCM; 1 CIF BCM + SCF; 1 CIF dengan Rek Afil sama)
   (() => {
     const bcm = rows.filter((r) => r[6] === 'BCM' && r[10] === 'Aktif').slice(0, 4);
@@ -107,6 +107,8 @@ window.DemoAPI = (() => {
   })();
   // v1.5: 1 CIF dengan 2 rekening pinjaman (demo)
   (() => { const a = rows.find((r) => r[6] === 'CCC' && r[10] === 'Aktif'); if (!a) return; const b = a.slice(); b.jw0 = a.jw0; b[0] = a[2] + '-10' + String(no + 7).padStart(8, '0'); b[18] = '10' + String(no + 7).padStart(8, '0'); b[7] = Math.round(a[7] / 2); b[8] = Math.round(a[8] / 2); rows.push(b); })();
+  // v1.9: suku bunga (% per tahun) & restrukturisasi — data fiktif
+  rows.forEach((r, i) => { const h = (i * 37) % 100; r[31] = r[6] === 'KUR PMI' || r[6] === 'KUR' ? 6 : [8.5, 9, 9.25, 10.5, 11][i % 5]; r[32] = h < 6 ? 'Ya' : 'Tidak'; });
   let sumberPt = null;                                         // v1.5: sumber KUR PMI per PT (simulasi)
   let ver = String(Date.now()), lver = '1', sver = '1.1.1';
   function terapkanSumber() {
@@ -228,7 +230,8 @@ window.DemoAPI = (() => {
   try { const bb = JSON.parse(localStorage.getItem(KB) || '{}'); KUNCI_BRAND.forEach((k) => { if (typeof bb[k] === 'string') setting[k] = bb[k]; }); } catch (e) { /* abaikan */ }
   const simpanBrandDemo = () => { try { const o = {}; KUNCI_BRAND.forEach((k) => { o[k] = setting[k]; }); localStorage.setItem(KB, JSON.stringify(o)); } catch (e) { /* abaikan */ } };
   let token = { ada: false, samar: '' };
-  setting.PERAN_AKSES = JSON.stringify({ RM: ['dashboard', 'kualitas', 'debitur', 'risiko', 'blast', 'log', 'pipeline'], PRM: ['dashboard', 'kualitas', 'debitur', 'risiko', 'blast', 'log', 'pipeline'], Manager: ['dashboard', 'kualitas', 'debitur', 'risiko', 'log', 'pipeline'] });
+  // v1.9: fitur WA (menu WA Blast) bawaan hanya Super Admin — dapat diberikan per peran di Pengguna & Peran
+  setting.PERAN_AKSES = JSON.stringify({ RM: ['dashboard', 'kualitas', 'debitur', 'risiko', 'log', 'pipeline'], PRM: ['dashboard', 'kualitas', 'debitur', 'risiko', 'log', 'pipeline'], Manager: ['dashboard', 'kualitas', 'debitur', 'risiko', 'log', 'pipeline'] });
   setting.PMI_PT = JSON.stringify(['PT Minori Pemagang', 'PT Minori SSW', 'PT Aji', 'PT Nagomi']);
   setting.TURNSTILE_SITEKEY = ''; setting.AKTIVASI_JAM = '72';
   KET.PERAN_AKSES = 'Menu yang boleh dibuka tiap peran'; KET.PMI_PT = 'Daftar PT penempatan debitur KUR PMI';
@@ -264,8 +267,10 @@ window.DemoAPI = (() => {
     { id: 'PL-DEMO-4', seg: 'SBP', per: PERIODE, nm: 'Usaha Contoh Laundry', bu: 'Jasa laundry', np: '40001', rm: 'Hendra Wijaya', sf: 'Baru', jk: 'KUR', fk: 'KMK', mk: 0, mm: 0, rc: 0, os: 0, nom: 1.5e8, net: 1.5e8, sp: '', kw: 'AH', rb: 'W2', w1: '', w2: '', w3: '', w4: '', w5: '', pt: '', pk: '', pp: '', dibuat: Date.now() - 2e8, oleh: '40001 Hendra Wijaya', diubah: Date.now() - 2e8, olehU: '40001 Hendra Wijaya' }];
   const PIPE_OPSI = { sifat: ['Baru', 'Tambahan'], jenis: ['BWU Prima', 'BWU Reguler', 'BWU Pandu', 'CCC', 'KUR', 'KPP', 'KUR PMI'], fasilitas: ['KI', 'KMK'], kewenangan: ['AH & SBX', 'AH', 'BM'], booking: ['W1', 'W2', 'W3', 'W4', 'W5'] };
   const opsiRm = (seg) => users.filter((x) => x.status === 'Aktif' && x.peran !== 'Admin' && (() => { const p = aturPeran(x.peran), df = peranDef(x.peran); return (df.s === seg && df.n) || (p.s === seg && p.n && !p.d); })()).map((x) => ({ npp: x.npp, nama: x.nama, peran: x.peran })).sort((a, b) => a.nama.localeCompare(b.nama));
-  const pipeCak = (u) => { if (u.peran === 'Admin') return { semua: true, s: '' }; const sc = cakupan(u); if (sc.bawah) return { npp: sc.bawah }; if (sc.npp) return { npp: [sc.npp] }; return { semua: true, s: sc.s || '' }; };
-  const bolehPipe = (cak, r, u) => (String(r.oleh || '').slice(0, 5) === u.npp) || (cak.semua ? (!cak.s || r.seg === cak.s) : cak.npp.includes(r.np));
+  // v1.9: peran RM → Pipeline SME saja, PRM/ARM → Pipeline SBP saja (sama dengan server)
+  const pipeSeg = (u) => { if (u.peran === 'Admin') return ''; const p = peranDef(u.peran); return p.n ? p.s : ''; };
+  const pipeCak = (u) => { if (u.peran === 'Admin') return { semua: true, s: '', seg: '' }; const sc = cakupan(u), seg = pipeSeg(u); if (sc.bawah) return { npp: sc.bawah, seg }; if (sc.npp) return { npp: [sc.npp], seg }; return { semua: true, s: seg || sc.s || '', seg }; };
+  const bolehPipe = (cak, r, u) => !(cak.seg && r.seg !== cak.seg) && ((String(r.oleh || '').slice(0, 5) === u.npp) || (cak.semua ? (!cak.s || r.seg === cak.s) : cak.npp.includes(r.np)));
   // v1.7: kebijakan sandi demo (riwayat & penguncian bertingkat) — sama dengan server
   const SANDI_HARI = 30;
   const sisaHari = (c) => (c && c.pa ? Math.max(0, SANDI_HARI - Math.floor((Date.now() - c.pa) / 864e5)) : null);
@@ -803,11 +808,13 @@ window.DemoAPI = (() => {
         const bd = {}; ds().rows.forEach((x) => { if (!npps[x[27]] || x[10] !== 'Aktif') return; const t = bd[x[27]] || (bd[x[27]] = { bd: 0, n: 0 }); t.bd += x[8]; t.n++; });
         const opsi = { SME: opsiRm('SME'), SBP: opsiRm('SBP') };
         if (!cak.semua) Object.keys(opsi).forEach((k) => { opsi[k] = opsi[k].filter((x) => cak.npp.includes(x.npp)); }); else if (cak.s) Object.keys(opsi).forEach((k) => { if (k !== cak.s) opsi[k] = []; });
-        return ok({ rows: L, bd, tgl: tglList()[0] || '', me: u.npp, cakupan: cak.semua ? (cak.s || 'semua') : (cak.npp.length > 1 ? 'bawahan' : 'sendiri'), opsi: Object.assign({ rm: opsi, spoke: aksesD().unit }, PIPE_OPSI), periode: PERIODE });
+        if (cak.seg) Object.keys(opsi).forEach((k) => { if (k !== cak.seg) opsi[k] = []; });
+        return ok({ rows: L, bd, tgl: tglList()[0] || '', me: u.npp, segIzin: cak.seg || '', cakupan: cak.semua ? (cak.s || 'semua') : (cak.npp.length > 1 ? 'bawahan' : 'sendiri'), opsi: Object.assign({ rm: opsi, spoke: aksesD().unit }, PIPE_OPSI), periode: PERIODE });
       }
       case 'pipeline.simpan': {
         const seg = d.seg === 'SBP' ? 'SBP' : d.seg === 'SME' ? 'SME' : ''; if (!seg) return fail('Segmen pipeline tidak valid.', 'VALIDATION');
-        const cak = pipeCak(u); if (cak.semua && cak.s && cak.s !== seg) return fail('Peran Anda hanya untuk pipeline ' + cak.s + '.', 'FORBIDDEN');
+        const cak = pipeCak(u); if (cak.seg && cak.seg !== seg) return fail('Peran Anda hanya untuk Pipeline ' + cak.seg + '.', 'FORBIDDEN');
+        if (cak.semua && cak.s && cak.s !== seg) return fail('Peran Anda hanya untuk pipeline ' + cak.s + '.', 'FORBIDDEN');
         const tx = (v, n) => String(v === null || v === undefined ? '' : v).trim().slice(0, n || 120), num = (v) => { const n = typeof v === 'number' ? v : Number(String(v || 0).replace(/[^\d]/g, '')); return isFinite(n) && n >= 0 ? Math.round(n) : NaN; };
         const o = { seg, nm: tx(d.nm, 100), bu: tx(d.bu), per: /^\d{4}-\d{2}$/.test(String(d.per || '')) ? d.per : PERIODE, np: String(d.np || '').replace(/\D/g, '').padStart(5, '0'), sf: PIPE_OPSI.sifat.includes(d.sf) ? d.sf : '' };
         if (!o.nm) return fail('Nama Debitur wajib diisi.', 'VALIDATION');

@@ -19,7 +19,8 @@ Pages.pipeline = {
   judul: 'Pipeline',
   /** Segmen aktif: dari rute (#/pipeline?seg=SBP) atau bawaan peran (PRM/ARM → SBP). */
   seg() {
-    const p = App.param();
+    const p = App.param(), izin = App.segPipeline();          // v1.9: RM → SME saja, PRM/ARM → SBP saja
+    if (izin.length === 1) return izin[0];
     if (p.seg === 'SME' || p.seg === 'SBP') return p.seg;
     const d = PIPE.data;
     if (d && d.opsi && d.opsi.rm) { if (!d.opsi.rm.SME.length && d.opsi.rm.SBP.length) return 'SBP'; }
@@ -50,9 +51,10 @@ Pages.pipeline = {
       <button class="btn btn-primary pipe-add" data-act="tambah" ${D ? '' : 'disabled'}>${ic('plus', 17)} Tambah pipeline</button>`;
     let h = UI.head({ crumb: ['Portofolio Kredit', 'Pipeline', seg], title: 'Pipeline ' + seg,
       sub: seg === 'SME' ? 'Rencana kredit segmen SME yang dikelola <b>RM</b> — progress mingguan W1–W5 & potensi PHR (Tabungan, Kartu Kredit, Payroll).' : 'Rencana kredit segmen SBP yang dikelola <b>PRM / ARM</b> — nominal pengajuan, net baki debet & rencana booking W1–W5.', actions });
-    h += `<nav class="subnav pipe-nav" aria-label="Sub halaman pipeline">${['SME', 'SBP'].map((g) => {
+    const izin = App.segPipeline();
+    if (izin.length > 1) h += `<nav class="subnav pipe-nav" aria-label="Sub halaman pipeline">${izin.map((g) => {
       const n = D ? D.rows.filter((r) => r.seg === g).length : 0;
-      return `<a href="#/pipeline?seg=${g}" class="${seg === g ? 'on' : ''}">${ic(g === 'SME' ? 'building' : 'store', 16)}<span>Pipeline ${g} <small>${g === 'SME' ? 'RM' : 'PRM/ARM'}</small></span>${D ? `<em>${U.num(n)}</em>` : ''}</a>`;
+      return `<a href="#/pipeline?seg=${g}" class="${seg === g ? 'on' : ''}">${ic(g === 'SME' ? 'building' : 'store', 16)}<span>Pipeline ${g}</span>${D ? `<em>${U.num(n)}</em>` : ''}</a>`;
     }).join('')}</nav>`;
     if (!D) return h + `<div class="card pad">${PIPE.galat ? `<div class="alert alert-neg">${ic('alertc', 16)}<div>${esc(PIPE.galat)}</div></div>` : '<span class="spin"></span> Memuat pipeline…'}</div>`;
     const L = this.rows(seg), R = this.ringkas(seg, L);
@@ -127,7 +129,7 @@ Pages.pipeline = {
     if (!opsiRm.length) return U.toast(seg === 'SME' ? 'Belum ada pengguna peran RM yang dapat dipilih.' : 'Belum ada pengguna peran PRM / ARM yang dapat dipilih.', 'warn', 6000);
     r = r || { seg, nm: '', bu: '', np: opsiRm.length === 1 ? opsiRm[0].npp : (opsiRm.find((u) => u.npp === S.me.npp) || {}).npp || '', sf: 'Baru', jk: '', fk: '', mk: 0, mm: 0, rc: 0, os: 0, nom: 0, net: 0, sp: '', kw: '', rb: '', per: D.periode,
       w1: '', w2: '', w3: '', w4: '', w5: '', pt: '', pk: '', pp: '' };
-    const uang = (id, v, ph) => `<div class="inp-ic rp-in"><span class="rp-pre">Rp</span><input id="${id}" inputmode="numeric" value="${v ? U.num(v) : ''}" placeholder="${ph || '0'}" autocomplete="off"></div>`;
+    const uang = (id, v, ph) => `<div class="inp-ic rp-in"><span class="rp-pre">Rp.</span><input id="${id}" inputmode="numeric" value="${v ? U.num(v) : ''}" placeholder="${ph || '0'}" autocomplete="off"></div>`;
     const pilih = (id, L, v, kosong) => `<select id="${id}" class="sel">${kosong ? `<option value="">${kosong}</option>` : ''}${L.map((x) => { const val = Array.isArray(x) ? x[0] : x, lbl = Array.isArray(x) ? x[1] : x; return `<option value="${esc(val)}" ${String(v) === String(val) ? 'selected' : ''}>${esc(lbl)}</option>`; }).join('')}</select>`;
     const spoke = (D.opsi.spoke || []).map((u) => { const l = (u.k ? u.k + ' - ' : '') + (u.n || ''); return [l, l]; });
     if (r.sp && !spoke.some((x) => x[0] === r.sp)) spoke.unshift([r.sp, r.sp]);
@@ -154,7 +156,7 @@ Pages.pipeline = {
         <label class="fld"><span>Kewenangan <b class="neg">*</b></span>${pilih('pKw', D.opsi.kewenangan, r.kw, '— Pilih —')}</label>
         <label class="fld" id="fOs"><span>Outstanding Saat Ini</span>${uang('pOs', r.os)}<small class="muted">Diisi bila sifat kredit Tambahan.</small></label>
         <label class="fld"><span>Nominal Pengajuan <b class="neg">*</b></span>${uang('pNom', r.nom)}</label>
-        <label class="fld"><span>Net Baki Debet <small class="muted">(otomatis)</small></span><div class="pipe-net tnum" id="pNet">Rp 0</div><small class="muted" id="pNetK"></small></label>
+        <label class="fld"><span>Net Baki Debet <small class="muted">(otomatis)</small></span><div class="pipe-net tnum" id="pNet">Rp. 0</div><small class="muted" id="pNetK"></small></label>
         <label class="fld"><span>Rencana Booking <b class="neg">*</b></span>${pilih('pRb', D.opsi.booking, r.rb, '— Pilih minggu —')}</label></div>`;
     const m = U.modal({
       title: (baru ? 'Tambah' : 'Ubah') + ' Pipeline ' + seg, size: 'lg', cls: 'pipe-modal',

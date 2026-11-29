@@ -41,7 +41,7 @@ const XLSX = (() => {
   function Gaya() {
     const fonts = [], fills = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>'], borders = ['<border/>'], fmts = [], xfs = [];
     const daftar = (arr, xml) => { let i = arr.indexOf(xml); if (i < 0) { arr.push(xml); i = arr.length - 1; } return i; };
-    const FMT = { rp: '"Rp "#,##0;[Red]-"Rp "#,##0', num: '#,##0', tgl: 'dd mmm yyyy', pct: '0.0%' };
+    const FMT = { rp: '"Rp. "#,##0;[Red]-"Rp. "#,##0', num: '#,##0', tgl: 'dd mmm yyyy', pct: '0.0%' };
     const tepi = (s, c) => (s ? `<left style="${s}"><color rgb="FF${c}"/></left><right style="${s}"><color rgb="FF${c}"/></right><top style="${s}"><color rgb="FF${c}"/></top><bottom style="${s}"><color rgb="FF${c}"/></bottom>` : '');
     function s(o = {}) {
       const f = daftar(fonts, `<font>${o.b ? '<b/>' : ''}${o.i ? '<i/>' : ''}<sz val="${o.sz || 10}"/><color rgb="FF${o.c || '1E293B'}"/><name val="Calibri"/></font>`);

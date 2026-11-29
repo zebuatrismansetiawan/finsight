@@ -16,7 +16,7 @@ const Chart = (() => {
   let uid = 0;
 
   /** cats: [{label, color, a, b, tipA, tipB}] — a = seri latar (plafon), b = seri utama (baki). */
-  function barGroup({ cats, la = 'Plafon', lb = 'Baki Debet', fmt = U.rpS, fmtAxis = (v) => U.rpS(v), h = 270 }) {
+  function barGroup({ cats, la = 'Maks Kredit', lb = 'Baki Debet', fmt = U.rpS, fmtAxis = (v) => U.rpS(v), h = 270 }) {
     const W = 760, H = h, L = 64, R = 12, T = 22, B = 34;
     const max = Math.max(1, ...cats.map((c) => Math.max(c.a || 0, c.b || 0)));
     const step = niceStep(max), top = Math.ceil(max / step) * step;
@@ -37,7 +37,7 @@ const Chart = (() => {
       g += `<g class="bar-g" data-tip="${esc(tip)}"><rect x="${cx - slot / 2 + 4}" y="${T}" width="${slot - 8}" height="${H - T - B}" class="hov"/>` +
         `<rect x="${xa}" y="${y(c.a || 0)}" width="${bw}" height="${ha}" rx="6" class="bar-a"/>` +
         `<rect x="${xb}" y="${y(c.b || 0)}" width="${bw}" height="${hb}" rx="6" fill="url(#${id}g${i})"/>` +
-        (c.b ? `<text x="${xb + bw / 2}" y="${y(c.b) - 6}" text-anchor="middle" class="val" fill="${c.color}">${esc(fmt(c.b, { noUnit: false }).replace('Rp ', ''))}</text>` : '') +
+        (c.b ? `<text x="${xb + bw / 2}" y="${y(c.b) - 6}" text-anchor="middle" class="val" fill="${c.color}">${esc(fmt(c.b, { noUnit: false }).replace(/^(-?)Rp\.?\s/, '$1'))}</text>` : '') +
         `<text x="${cx}" y="${H - 12}" text-anchor="middle" class="cat">${esc(c.label)}</text></g>`;
     });
     return `<svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Grafik ${esc(la)} dan ${esc(lb)} per kategori"><defs>${defs}</defs>${g}</svg>`;

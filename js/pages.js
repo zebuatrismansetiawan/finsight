@@ -62,7 +62,7 @@ const UI = (() => {
     return list.slice().sort((a, b) => { const x = v(a), y = v(b); return (typeof x === 'string' ? x.localeCompare(y, 'id') : x - y) * dir; });
   }
   const halaman = (list, f) => { const n = Math.max(1, Math.ceil(list.length / f.per)); if (f.hal > n) f.hal = n; if (f.hal < 1) f.hal = 1; return list.slice((f.hal - 1) * f.per, f.hal * f.per); };
-  const uang = (n, cls = '') => `<td class="num ${cls}"><span class="rp">Rp</span>${U.num(n)}</td>`;
+  const uang = (n, cls = '') => `<td class="num ${cls}"><span class="rp">Rp.</span>${U.num(n)}</td>`;
   const prodSelect = (val, act, semua = 'Semua Produk', kecuali = []) => `<select class="sel" data-act="${act}"><option value="">${semua}</option>${S.produk.filter((p) => !kecuali.includes(p.kode)).map((p) => `<option value="${esc(p.kode)}" ${val === p.kode ? 'selected' : ''}>${esc(p.kode)}</option>`).join('')}</select>`;
   const bisaKirim = () => App.boleh('blast');
   /** Mitra KUR PMI: nama PT dicocokkan tanpa membedakan huruf/tanda baca & awalan "PT". */
@@ -90,7 +90,43 @@ const UI = (() => {
     const x = [d.wa ? `${ic('phone', 11, 'pos')} <span class="tnum">${esc(d.wa)}</span>` : '', d.pic ? esc(d.pic) : '', d.oo ? '<span class="neg">opt-out</span>' : ''].filter(Boolean);
     return x.length ? `<small class="muted">${x.join(' • ')}</small>` : '';
   }
-  return { prod, kol, status, jtInfo, logStatus, delta, kpi, head, pager, th, urut, halaman, uang, prodSelect, bisaKirim, snapBanner, chipsFilter, warnaProd, normPt, daftarPt, grupPt, namaPt, kontak };
+  /** v1.9: tombol Unduh bergaya tombol 3D — ikon panah → putar → centang (fase idle / run / ok), pilihan Excel atau PDF. */
+  const unduhBtn = (label = 'Unduh') => `<button type="button" class="dlb" data-act="unduhPilih" data-phase="idle" aria-haspopup="menu" aria-label="${esc(label)} — pilih Excel atau PDF">
+      <span class="sr" aria-live="polite"></span>
+      <span class="dlb-ic" aria-hidden="true"><i class="dlb-i i-idle">${ic('download', 15)}</i><i class="dlb-i i-run"><span class="dlb-spin"></span></i><i class="dlb-i i-ok">${ic('check', 15)}</i></span>
+      <span class="dlb-t" aria-hidden="true"><span class="t-idle">${esc(label)}</span><span class="t-run">Mengunduh…</span><span class="t-ok">Terunduh</span></span>
+      <span class="dlb-car" aria-hidden="true">${ic('down', 13)}</span></button>`;
+  /** Buka menu Excel / PDF lalu jalankan aksi(jenis) sambil menampilkan fase tombol. Aksi boleh async; hasil false = gagal. */
+  function unduhPilih(btn, aksi) {
+    if (!btn || btn.dataset.phase !== 'idle') return;
+    const el = App.popover(btn, `<div class="pop-h">Unduh data</div>
+      <button class="pop-i" data-j="xlsx">${ic('xls', 17, 'pos')}<span>Excel (.xlsx)</span><em>angka lengkap</em></button>
+      <button class="pop-i" data-j="pdf">${ic('pdf', 17, 'neg')}<span>PDF</span><em>siap cetak</em></button>`, 'pop-dl');
+    el.querySelectorAll('[data-j]').forEach((b) => b.onclick = async () => {
+      App.tutupPopover();
+      const sr = btn.querySelector('.sr');
+      const fase = (f) => { btn.dataset.phase = f; btn.setAttribute('aria-busy', f === 'run' ? 'true' : 'false'); if (sr) sr.textContent = f === 'run' ? 'Mengunduh…' : f === 'ok' ? 'Terunduh' : ''; };
+      fase('run');
+      const t0 = Date.now();
+      let ok = false;
+      try { ok = (await aksi(b.dataset.j)) !== false; } catch (e) { ok = false; U.toast('Gagal mengunduh: ' + (e && e.message ? e.message : e), 'err'); }
+      await new Promise((r) => setTimeout(r, Math.max(0, 700 - (Date.now() - t0))));
+      if (!ok) return fase('idle');
+      fase('ok');
+      setTimeout(() => fase('idle'), 1800);
+    });
+  }
+  /** v1.9: Jangka Waktu → jumlah bulan saja ("12 bulan" → "12", "3 tahun" → "36"); teks lain apa adanya. */
+  function jwBulan(v) {
+    const t = String(v || '').trim();
+    if (!t) return '';
+    let m = t.match(/^(\d+(?:[.,]\d+)?)\s*(bulan|bln|bl|b|month|months)?\.?$/i);
+    if (m) return String(+m[1].replace(',', '.'));
+    m = t.match(/^(\d+(?:[.,]\d+)?)\s*(tahun|thn|th|year|years)\.?$/i);
+    if (m) return String(Math.round(+m[1].replace(',', '.') * 12));
+    return t;
+  }
+  return { prod, kol, status, jtInfo, logStatus, delta, kpi, head, pager, th, urut, halaman, uang, prodSelect, bisaKirim, snapBanner, chipsFilter, warnaProd, normPt, daftarPt, grupPt, namaPt, kontak, unduhBtn, unduhPilih, jwBulan };
 })();
 
 /** Delegasi event per halaman: data-act → handler di Pages[x].act */
@@ -196,10 +232,10 @@ Pages.dashboard = {
     h += `<section class="grid g3">` +
       UI.kpi({ icon: 'users', c: '#8B5CF6', label: 'Jumlah Debitur', v: U.num(A.n), unit: 'Debitur', badge: UI.delta(B ? M.delta(A.n, B.n) : null), foot: ['Aktif • Lunas', `${U.num(A.aktif)} • ${U.num(A.lunas)}`], tip: B ? `Bulan lalu: ${U.num(B.n)} debitur` : 'Belum ada snapshot bulan lalu' }) +
       UI.kpi({ icon: 'wallet', c: '#F43F7A', label: 'Total Maks Kredit', v: esc(pl.a), unit: pl.u, badge: UI.delta(B ? M.delta(A.plafon, B.plafon) : null), foot: ['Perubahan vs bulan lalu', B ? (A.plafon - B.plafon >= 0 ? '+' : '') + U.rpS(A.plafon - B.plafon) : '—', B && A.plafon >= B.plafon ? 'pos' : ''] }) +
-      UI.kpi({ icon: 'bank', c: '#3B82F6', label: 'Total Baki Debet (OS)', v: esc(bk.a), unit: bk.u, badge: UI.delta(B ? M.delta(A.baki, B.baki) : null), foot: ['Utilisasi kredit', U.pct(util) + ' dari plafon'] }) +
-      UI.kpi({ icon: 'ok', c: '#16A34A', label: 'Kredit Lunas', v: U.num(A.lunas), unit: 'Debitur', badge: UI.delta(B ? M.delta(A.lunas, B.lunas) : null), foot: K ? ['Total plafon lunas', U.rpS(K.plLunas), 'pos'] : ['Sumber', 'Snapshot'] }) +
+      UI.kpi({ icon: 'bank', c: '#3B82F6', label: 'Total Baki Debet (OS)', v: esc(bk.a), unit: bk.u, badge: UI.delta(B ? M.delta(A.baki, B.baki) : null), foot: ['Utilisasi kredit', U.pct(util) + ' dari maks kredit'] }) +
+      UI.kpi({ icon: 'ok', c: '#16A34A', label: 'Kredit Lunas', v: U.num(A.lunas), unit: 'Debitur', badge: UI.delta(B ? M.delta(A.lunas, B.lunas) : null), foot: K ? ['Total maks kredit lunas', U.rpS(K.plLunas), 'pos'] : ['Sumber', 'Snapshot'] }) +
       UI.kpi({ icon: 'calclock', c: '#EA580C', label: `Jatuh Tempo ≤ ${jh} Hari`, v: K ? U.num(K.jt) : '—', unit: K ? 'Debitur' : '', vcls: 'warn', badge: K && K.jt ? `<span class="badge-w">${ic('alert', 12)} Perlu tindakan</span>` : '', foot: K ? ['Angsuran tertagih', U.rpS(K.jtAn)] : ['Tersedia untuk', 'periode berjalan'] }) +
-      UI.kpi({ icon: 'up', c: '#2563EB', label: 'Baki Debet < 50% Plafon', v: K ? U.num(K.lt50) : '—', unit: K ? 'Debitur' : '', badge: K && K.lt50 ? `<span class="badge-i">${ic('zap', 12)} Potensi top-up</span>` : '', foot: K ? ['Plafon belum terserap', U.rpS(K.lt50Sisa), 'info'] : ['Tersedia untuk', 'periode berjalan'] }) +
+      UI.kpi({ icon: 'up', c: '#2563EB', label: 'Baki Debet < 50% Maks Kredit', v: K ? U.num(K.lt50) : '—', unit: K ? 'Debitur' : '', badge: K && K.lt50 ? `<span class="badge-i">${ic('zap', 12)} Potensi top-up</span>` : '', foot: K ? ['Maks kredit belum terserap', U.rpS(K.lt50Sisa), 'info'] : ['Tersedia untuk', 'periode berjalan'] }) +
       `</section>`;
 
     // --- grafik per produk & donut
@@ -211,15 +247,15 @@ Pages.dashboard = {
       : { label: x.kode, color: x.warna, a: x.plafon, b: x.baki, extra: `${U.num(x.n)} debitur${x.isi ? ' • ' + x.isi : ''}` });
     const bar = f.mode === 'n'
       ? Chart.barGroup({ cats, la: 'Total debitur', lb: 'Debitur aktif', fmt: (v) => U.num(v) + ' deb.', fmtAxis: (v) => U.num(v) })
-      : Chart.barGroup({ cats, la: 'Plafon disetujui', lb: 'Baki debet berjalan', fmt: U.rpS, fmtAxis: (v) => U.rpS(v) });
+      : Chart.barGroup({ cats, la: 'Maks kredit disetujui', lb: 'Baki debet berjalan', fmt: U.rpS, fmtAxis: (v) => U.rpS(v) });
     const nRisk = K ? K.risiko : 0;
     h += `<section class="grid g12 eq">
       <div class="card c8 pad-l">
-        <div class="card-h"><div><h3><span class="sq"></span>Performa per Produk Kredit</h3><p>${f.mode === 'n' ? 'Total debitur vs debitur aktif per produk' : 'Plafon disetujui vs baki debet berjalan per produk'} • <b>BCM</b> = seluruh segmen SME (BCM, CCC, SCF, KPP Supply)</p></div>
+        <div class="card-h"><div><h3><span class="sq"></span>Performa per Produk Kredit</h3><p>${f.mode === 'n' ? 'Total debitur vs debitur aktif per produk' : 'Maks kredit disetujui vs baki debet berjalan per produk'} • <b>BCM</b> = seluruh segmen SME (BCM, CCC, SCF, KPP Supply)</p></div>
           <div class="seg"><button class="${f.mode !== 'n' ? 'on' : ''}" data-act="mode" data-v="rp">Nominal</button><button class="${f.mode === 'n' ? 'on' : ''}" data-act="mode" data-v="n">Debitur</button></div></div>
         <div class="chart-wrap">${bar}</div>
-        <div class="card-f"><div class="legend"><span><i class="lg-a"></i>${f.mode === 'n' ? 'Total debitur' : 'Plafon disetujui'}</span><span><i class="lg-b"></i>${f.mode === 'n' ? 'Debitur aktif' : 'Baki debet berjalan'}</span></div>
-          <span class="muted">Plafon terserap: <b class="tx">${U.pct(totPl ? totBaki / totPl * 100 : 0)}</b> • Buffer tersisa: <b class="pos">${U.rpS(totPl - totBaki)}</b></span></div>
+        <div class="card-f"><div class="legend"><span><i class="lg-a"></i>${f.mode === 'n' ? 'Total debitur' : 'Maks kredit disetujui'}</span><span><i class="lg-b"></i>${f.mode === 'n' ? 'Debitur aktif' : 'Baki debet berjalan'}</span></div>
+          <span class="muted">Maks kredit terserap: <b class="tx">${U.pct(totPl ? totBaki / totPl * 100 : 0)}</b> • Buffer tersisa: <b class="pos">${U.rpS(totPl - totBaki)}</b></span></div>
       </div>
       <div class="card c4 pad-l">
           <div class="card-h"><h3>Komposisi Baki Debet</h3><span class="tag">${U.periodeLabel(p)}</span></div>
@@ -292,12 +328,45 @@ Pages.dashboard = {
 // ============================================================================
 Pages.kualitas = {
   judul: 'Kualitas Kredit',
+  /** v1.9: data ringkasan Kualitas Kredit untuk Excel & PDF. */
+  dataEkspor() {
+    const f = S.f.kual, p = S.periode, A = M.agregat(p, f.pr);
+    if (!A) return null;
+    const tot = [1, 2, 3, 4, 5].reduce((s, k) => s + A.kol[k].n, 0), totB = [1, 2, 3, 4, 5].reduce((s, k) => s + A.kol[k].b, 0);
+    const ring = [1, 2, 3, 4, 5].map((k) => ['Kol. ' + k, KOL[k].n, A.kol[k].n, tot ? A.kol[k].n / tot : 0, A.kol[k].b, totB ? A.kol[k].b / totB : 0]);
+    const gerak = M.gerak(f.pr).map((d) => [{ v: d.nm, l2: [d.pic, d.rm ? 'RM ' + d.rm : ''].filter(Boolean).join(' • ') }, d.pr, d.kl, d.kol, d.mv > 0 ? { v: 'Turun (downgrade)', c: 'neg' } : 'Naik (upgrade)', d.bd, d.sa]);
+    const pp = [];
+    S.produk.forEach((x) => { const a = M.agregat(p, x.kode); if (a) [1, 2, 3, 4, 5].forEach((k) => pp.push([x.kode, 'Kol. ' + k, a.kol[k].n, a.kol[k].b])); });
+    const filter = `Periode ${U.periodeLabel(p, true)}; Produk ${f.pr === 'ALL' ? 'semua' : f.pr}`;
+    const ringkasan = [['Total debitur', U.num(tot)], ['Total baki debet', U.rpS(totB)], ['NPL (Kol. 3–5)', U.pct(tot ? (A.kol[3].n + A.kol[4].n + A.kol[5].n) / tot * 100 : 0)]];
+    const K1 = [{ h: 'Kolektibilitas', t: 'kol', w: 14 }, { h: 'Kategori', w: 26 }, { h: 'Jumlah Debitur', t: 'num', w: 15, sum: true }, { h: 'Porsi Debitur', t: 'pct', w: 13 }, { h: 'Baki Debet', t: 'rp', w: 20, sum: true }, { h: 'Porsi Baki', t: 'pct', w: 12 }];
+    const K2 = [{ h: 'Produk', t: 'prod', w: 12 }, { h: 'Kolektibilitas', t: 'kol', w: 14 }, { h: 'Jumlah Debitur', t: 'num', w: 15, sum: true }, { h: 'Baki Debet', t: 'rp', w: 20, sum: true }];
+    const K3 = [{ h: 'Nama Debitur', t: 'ent', w: 34 }, { h: 'Produk', t: 'prod', w: 11 }, { h: 'Kol. Lalu', t: 'kol', w: 11 }, { h: 'Kol. Kini', t: 'kol', w: 11 }, { h: 'Status Perubahan', w: 20 }, { h: 'Baki Debet', t: 'rp', w: 18, sum: true }, { h: 'Saldo Rekening', t: 'rp', w: 17, sum: true }];
+    return { ring, pp, gerak, filter, ringkasan, K1, K2, K3 };
+  },
+  /** v1.9: unduh Excel (isi sama dengan v1.8) atau PDF (ringkasan Kol + per produk + pergerakan). */
+  ekspor(jenis) {
+    const x = this.dataEkspor();
+    if (!x) { U.toast('Tidak ada data untuk diekspor.', 'warn'); return false; }
+    if (jenis === 'xlsx') {
+      App.eksporXlsx('Ringkasan Kualitas Kredit', x.K1, x.ring, x.filter,
+        [{ name: 'Per Produk', judul: 'Kolektibilitas per Produk', cols: x.K2, rows: x.pp.map((r) => [r[0], r[1], r[2], r[3]]), satuan: 'baris' },
+          { name: 'Pergerakan', judul: 'Pergerakan Kolektibilitas Debitur', cols: x.K3, rows: x.gerak, satuan: 'debitur' }],
+        { ringkasan: x.ringkasan, satuan: 'kolektibilitas' });
+      return true;
+    }
+    const kol = (L) => L.map((k, i) => Object.assign({}, k, { x: (r) => r[i] }));
+    return Laporan.pdf({ judul: 'Ringkasan Kualitas Kredit', sub: 'Kolektibilitas per periode', satuan: 'kolektibilitas', filter: x.filter, ringkasan: x.ringkasan, orientasi: 'portrait',
+      data: x.ring, kolom: kol(x.K1),
+      bagian: [{ judul: 'Kolektibilitas per Produk', kolom: kol(x.K2), data: x.pp, satuan: 'baris' },
+        { judul: 'Pergerakan Kolektibilitas Debitur', kolom: kol(x.K3), data: x.gerak, satuan: 'debitur' }] });
+  },
   render() {
     const { esc, ic } = U;
     const f = S.f.kual || (S.f.kual = { pr: 'ALL', donut: 'n', tren: 'n', q: '', mv: '', hal: 1, per: 10 });
     const p = S.periode, live = p === S.periodeIni, prev = U.periodeGeser(p, -1);
     const A = M.agregat(p, f.pr), B = M.agregat(prev, f.pr);
-    const actions = `${App.tglChip()}<button class="btn btn-secondary" data-act="unduh">${ic('download', 17)} Unduh Ringkasan</button>
+    const actions = `${App.tglChip()}${UI.unduhBtn('Unduh')}
       ${UI.bisaKirim() && live ? `<button class="btn btn-primary" data-act="tindak">${ic('send', 17)} Buat Tindak Lanjut Kol</button>` : ''}`;
     let h = UI.head({ crumb: ['Pengawasan Kredit', 'Kolektibilitas OJK'], title: 'Kualitas Kredit', sub: 'Komposisi dan pergerakan kolektibilitas kredit (Kolektibilitas 1 sampai 5) — debitur aktif' + (live && App.tglAktif() ? ' • posisi data ' + esc(U.tgl(App.tglAktif(), true)) : ''), actions });
     h += App.bannerTgl() + UI.snapBanner();
@@ -397,20 +466,8 @@ Pages.kualitas = {
       if (!ids.length) return U.toast('Tidak ada debitur yang turun kolektibilitas.', 'info');
       App.blastKe(ids, 'Tindak lanjut penurunan Kol.');
     },
-    unduh: () => {
-      const f = S.f.kual, p = S.periode, A = M.agregat(p, f.pr);
-      if (!A) return;
-      const tot = [1, 2, 3, 4, 5].reduce((s, k) => s + A.kol[k].n, 0), totB = [1, 2, 3, 4, 5].reduce((s, k) => s + A.kol[k].b, 0);
-      const ring = [1, 2, 3, 4, 5].map((k) => ['Kol. ' + k, KOL[k].n, A.kol[k].n, tot ? A.kol[k].n / tot : 0, A.kol[k].b, totB ? A.kol[k].b / totB : 0]);
-      const gerak = M.gerak(f.pr).map((d) => [{ v: d.nm, l2: [d.pic, d.rm ? 'RM ' + d.rm : ''].filter(Boolean).join(' • ') }, d.pr, d.kl, d.kol, d.mv > 0 ? { v: 'Turun (downgrade)', c: 'neg' } : 'Naik (upgrade)', d.bd, d.sa]);
-      const pp = [];
-      S.produk.forEach((x) => { const a = M.agregat(p, x.kode); if (a) [1, 2, 3, 4, 5].forEach((k) => pp.push([x.kode, 'Kol. ' + k, a.kol[k].n, a.kol[k].b])); });
-      App.eksporXlsx('Ringkasan Kualitas Kredit', [{ h: 'Kolektibilitas', t: 'kol', w: 14 }, { h: 'Kategori', w: 26 }, { h: 'Jumlah Debitur', t: 'num', w: 15, sum: true }, { h: 'Porsi Debitur', t: 'pct', w: 13 }, { h: 'Baki Debet', t: 'rp', w: 20, sum: true }, { h: 'Porsi Baki', t: 'pct', w: 12 }], ring,
-        `Periode ${U.periodeLabel(p, true)}; Produk ${f.pr === 'ALL' ? 'semua' : f.pr}`,
-        [{ name: 'Per Produk', judul: 'Kolektibilitas per Produk', cols: [{ h: 'Produk', t: 'prod', w: 12 }, { h: 'Kolektibilitas', t: 'kol', w: 14 }, { h: 'Jumlah Debitur', t: 'num', w: 15, sum: true }, { h: 'Baki Debet', t: 'rp', w: 20, sum: true }], rows: pp.map((r) => [r[0], r[1], r[2], r[3]]), satuan: 'baris' },
-          { name: 'Pergerakan', judul: 'Pergerakan Kolektibilitas Debitur', cols: [{ h: 'Nama Debitur', t: 'ent', w: 34 }, { h: 'Produk', t: 'prod', w: 11 }, { h: 'Kol. Lalu', t: 'kol', w: 11 }, { h: 'Kol. Kini', t: 'kol', w: 11 }, { h: 'Status Perubahan', w: 20 }, { h: 'Baki Debet', t: 'rp', w: 18, sum: true }, { h: 'Saldo Rekening', t: 'rp', w: 17, sum: true }], rows: gerak, satuan: 'debitur' }],
-        { ringkasan: [['Total debitur', U.num(tot)], ['Total baki debet', U.rpS(totB)], ['NPL (Kol. 3–5)', U.pct(tot ? (A.kol[3].n + A.kol[4].n + A.kol[5].n) / tot * 100 : 0)]], satuan: 'kolektibilitas' });
-    }
+    unduhPilih: (el) => UI.unduhPilih(el, (j) => Pages.kualitas.ekspor(j)),     // v1.9: 1 tombol Unduh → Excel / PDF
+    unduh: () => Pages.kualitas.ekspor('xlsx')
   }
 };
 
@@ -562,8 +619,7 @@ Pages.debitur = {
     if (this._rute !== kunciRute) { if (this._rute !== undefined) { f.hal = 1; if (r.pr || r.seg) f.pr = ''; } this._rute = kunciRute; }
     const judul = pmi ? 'Debitur KUR PMI' : r.pr ? 'Debitur ' + r.pr : r.seg ? 'Debitur ' + SEG.NAMA[r.seg] : 'Daftar Debitur';
     // v1.7: tombol "Sinkronkan Google Sheets" hanya untuk Super Admin; filter tanggal base data untuk semua
-    const actions = `${App.tglChip()}<button class="btn btn-secondary" data-act="xlsx">${ic('xls', 17, 'pos')} Unduh Excel (.xlsx)</button>
-      <button class="btn btn-secondary" data-act="pdf">${ic('pdf', 17, 'neg')} Unduh PDF Laporan</button>
+    const actions = `${App.tglChip()}${UI.unduhBtn('Unduh')}
       ${S.me.peran === 'Admin' ? `<button class="btn btn-primary" data-act="sync">${ic('refresh', 17)} Sinkronkan Google Sheets</button>` : ''}`;
     const crumb = ['Portofolio Kredit', 'Daftar Debitur'].concat(pmi ? ['SBP', 'KUR PMI'] : r.seg ? [SEG.NAMA[r.seg]].concat(r.pr ? [r.pr] : []) : []);
     let h = UI.head({ crumb, title: judul,
@@ -626,11 +682,11 @@ Pages.debitur = {
           ${kirim ? `<button class="btn btn-sm btn-secondary" data-act="blastSel" ${S.sel.deb.size ? '' : 'disabled'}>${ic('send', 14)} Blast terpilih (${U.num(S.sel.deb.size)})</button>` : ''}
           <button class="btn btn-sm btn-secondary" data-act="cetak">${ic('print', 14)} Cetak</button></div>
         ${L.length ? `<div class="tbl-wrap"><table class="tbl tbl-deb"><thead><tr>${kirim ? '<th class="c w1"><span class="sr">Pilih</span></th>' : ''}
-          ${UI.th('Nama Debitur', 'nm', f, 'stick-h')}${UI.th('Rek Pinjaman', 'rp', f)}${UI.th('Rek Afil', 'ra', f)}${pmi ? UI.th('Batch', 'bt', f) + UI.th('Jangka Waktu', 'jw', f) : UI.th('Produk', 'pr', f, 'c')}${UI.th('Plafon', 'pl', f, 'num')}${UI.th('Baki Debet', 'bd', f, 'num')}${UI.th('Angsuran', 'an', f, 'num')}${UI.th('Saldo Blokir', 'sb', f, 'num')}${UI.th('Saldo Akhir', 'sa', f, 'num')}${UI.th('Jatuh Tempo', 'jt', f)}${UI.th('Kol', 'kol', f, 'c')}${UI.th('Status', 'st', f, 'c')}<th class="c">Aksi</th></tr></thead><tbody>
+          ${UI.th('Nama Debitur', 'nm', f, 'stick-h')}${UI.th('Rek Pinjaman', 'rp', f)}${UI.th('Rek Afil', 'ra', f)}${pmi ? UI.th('Batch', 'bt', f) + UI.th('Jangka Waktu', 'jw', f) : UI.th('Produk', 'pr', f, 'c')}${UI.th('Maks Kredit', 'pl', f, 'num')}${UI.th('Baki Debet', 'bd', f, 'num')}${UI.th('Angsuran', 'an', f, 'num')}${UI.th('Saldo Blokir', 'sb', f, 'num')}${UI.th('Saldo Akhir', 'sa', f, 'num')}${UI.th('Jatuh Tempo', 'jt', f)}${UI.th('Kol', 'kol', f, 'c')}${UI.th('Status', 'st', f, 'c')}<th class="c">Aksi</th></tr></thead><tbody>
           ${rows.map((d) => `<tr class="${d.aktif ? '' : 'row-off'} ${terpilih(d) ? 'row-sel' : ''} ${d.grup ? 'row-grup' : ''}">${kirim ? `<td class="c"><input type="checkbox" data-act="sel" data-id="${esc(this.idsDari(d).join('|'))}" ${terpilih(d) ? 'checked' : ''} aria-label="Pilih ${esc(d.nm)}"></td>` : ''}
             <td class="stick"><div class="ent"><span class="avatar xs" style="--c:${UI.warnaProd(d.pr)}">${esc(U.inisial(d.nm))}</span><div><button class="lnk" data-detail="${esc(d.id)}"><b>${esc(d.nm)}</b></button>${d.grup ? `<span class="tag t-rek" title="CIF ${esc(d.cif)} memiliki ${d.grup.length} rekening pinjaman — klik nama untuk rinciannya">${d.grup.length} rekening</span>` : ''}${UI.kontak(d)}</div></div></td>
             <td class="rek tnum">${d.rek ? esc(d.rek) : '<span class="muted">—</span>'}${d.grup ? `<small class="rek-more">+${d.grup.length - 1} rek</small>` : ''}</td><td class="rek tnum">${esc(d.ra)}${d.nRa > 1 ? `<small class="rek-more">+${d.nRa - 1}</small>` : ''}</td>
-            ${pmi ? `<td class="nw">${d.bt ? esc(d.bt) : '<span class="muted">—</span>'}</td><td class="nw">${d.jw ? esc(d.jw) : '<span class="muted">—</span>'}</td>` : `<td class="c">${d.prs ? d.prs.map((x) => UI.prod(x)).join(' ') : UI.prod(d.pr)}</td>`}<td class="num muted">${U.rpJ(d.pl)}</td><td class="num b ${d.kol === 5 ? 'neg' : ''}">${U.rpJ(d.bd)}</td><td class="num">${U.rpJ(d.an)}</td>
+            ${pmi ? `<td class="nw">${d.bt ? esc(d.bt) : '<span class="muted">—</span>'}</td><td class="nw tnum">${d.jw ? esc(UI.jwBulan(d.jw)) : '<span class="muted">—</span>'}</td>` : `<td class="c">${d.prs ? d.prs.map((x) => UI.prod(x)).join(' ') : UI.prod(d.pr)}</td>`}<td class="num muted">${U.rpJ(d.pl)}</td><td class="num b ${d.kol === 5 ? 'neg' : ''}">${U.rpJ(d.bd)}</td><td class="num">${U.rpJ(d.an)}</td>
             <td class="num ${d.fBlokir ? 'neg b' : ''}">${d.sb === null || d.sb === undefined ? (d.aktif ? '<span class="neg">Kosong</span>' : '') : U.rpJ(d.sb)}</td><td class="num ${d.fSaldo ? 'neg b' : ''}">${U.rpJ(d.sa)}</td>
             <td><b class="dt">${U.tgl2(d.jt)}</b>${UI.jtInfo(d)}</td><td class="c">${d.aktif ? UI.kol(d.kol, true) : ''}</td><td class="c">${UI.status(d.st)}</td>
             <td class="c"><div class="acts">${kirim && d.aktif ? `<button class="btn-icon sm pos" data-wa="${esc(d.idWa || d.id)}" title="Kirim WA" ${d.wv && !d.oo ? '' : 'disabled'}>${ic('chat', 15)}</button>` : ''}<button class="btn-icon sm" data-detail="${esc(d.id)}" title="Detail">${ic('eye', 15)}</button></div></td></tr>`).join('')}
@@ -682,19 +738,20 @@ Pages.debitur = {
     const akt = L.filter((d) => d.aktif);
     return {
       judul: pmi ? 'Debitur KUR PMI' : 'Daftar Debitur', sub: pmi ? (f.pt ? this.namaGrup(f.pt) : 'Semua mitra KUR PMI') : (this.rute().seg ? 'Segmen ' + SEG.NAMA[this.rute().seg] + (this.rute().pr ? ' — ' + this.rute().pr : '') : 'Semua debitur'), satuan: 'debitur',
-      filter: filt, data: L, kolom: Laporan.kolomDebitur({ pt: pmi }),
-      ringkasan: [['Jumlah debitur', U.num(L.length)], ['Total plafon', U.rpS(L.reduce((s, d) => s + d.pl, 0))], ['Total baki debet', U.rpS(L.reduce((s, d) => s + d.bd, 0))],
+      filter: filt, data: L, kolom: Laporan.kolomDebitur(),
+      ringkasan: [['Jumlah debitur', U.num(L.length)], ['Total maks kredit', U.rpS(L.reduce((s, d) => s + d.pl, 0))], ['Total baki debet', U.rpS(L.reduce((s, d) => s + d.bd, 0))],
         ['Berisiko', U.num(akt.filter((d) => d.risiko).length)], ['NPL (Kol. 3–5)', U.num(akt.filter((d) => d.kol >= 3).length)]]
     };
   },
   ekspor(jenis, btn) {
     const sp = this.laporan();
-    if (!sp.data.length) return U.toast('Tidak ada data untuk diekspor.', 'warn');
+    if (!sp.data.length) { U.toast('Tidak ada data untuk diekspor.', 'warn'); return false; }
     if (jenis === 'xlsx') return Laporan.xlsx(sp);
     if (jenis === 'cetak') return Laporan.cetak(sp);
     return Laporan.pdf(sp, btn);
   },
   act: {
+    unduhPilih: (el) => UI.unduhPilih(el, (j) => PD().ekspor(j)),           // v1.9: 1 tombol Unduh → Excel / PDF
     q: (el) => { const f = PD().f(); f.q = el.value; f.hal = 1; PD().segar(); },
     pr: (el) => { const f = PD().f(); f.pr = el.value; f.hal = 1; PD().segar(); },
     st: (el) => { const f = PD().f(); f.st = el.value; f.hal = 1; PD().segar(); },
@@ -768,7 +825,7 @@ Pages.risiko = {
     h += `<section class="grid rk-g">
       <div class="card rk"><div class="rk-t"><span class="kpi-ic soft" style="--c:#E11D48">${ic('target', 22)}</span><div class="rk-m"><span class="kpi-l">Total debitur berisiko</span><div class="rk-v tnum">${U.num(all.length)}<small>Debitur</small></div></div></div>
         <div class="rk-f"><span>Baki debet terdampak</span><b class="tnum">${U.rpS(bakiR)}</b></div></div>
-      <div class="card rk"><div class="rk-t"><span class="kpi-ic soft" style="--c:#DB2777">${ic('wallet', 22)}</span><div class="rk-m"><span class="kpi-l">Total kekurangan saldo</span><div class="rk-v tnum pink">${rpK ? `<small class="pre">Rp</small>${esc(rpK.a.replace(/^(-?)Rp\s*/, '$1'))}<small>${esc(rpK.u)}</small>` : esc(U.rpS(kurang))}</div></div><span class="badge-w">Defisit aktif</span></div>
+      <div class="card rk"><div class="rk-t"><span class="kpi-ic soft" style="--c:#DB2777">${ic('wallet', 22)}</span><div class="rk-m"><span class="kpi-l">Total kekurangan saldo</span><div class="rk-v tnum pink">${rpK ? `<small class="pre">Rp.</small>${esc(rpK.a.replace(/^(-?)Rp\.?\s*/, '$1'))}<small>${esc(rpK.u)}</small>` : esc(U.rpS(kurang))}</div></div><span class="badge-w">Defisit aktif</span></div>
         <div class="rk-f"><span>Blokir kosong <b class="tnum">${U.num(nBlk)}</b></span><span>Saldo &lt; angsuran <b class="tnum">${U.num(nSal)}</b></span></div></div>
       <div class="card rk"><div class="rk-t"><span class="kpi-ic soft" style="--c:#7C3AED">${ic('calclock', 22)}</span><div class="rk-m"><span class="kpi-l">Jatuh tempo terdekat</span><div class="rk-v">${nextJt ? `<span class="tnum">${+nextJt.jt.slice(8)}</span><small>${U.BLN[+nextJt.jt.slice(5, 7) - 1]} ${nextJt.jt.slice(0, 4)}</small>` : '<small>Tidak ada</small>'}</div></div>${nextJt ? `<span class="badge-w">H-${nextJt.dd}${nextJt.dd <= 3 ? ' urgent' : ''}</span>` : ''}</div>
         <div class="rk-f"><span>Jatuh tempo ≤ 3 hari</span><b class="tnum">${U.num(nJt)} rekening</b></div></div></section>`;
@@ -777,7 +834,8 @@ Pages.risiko = {
       <label class="sel-wrap">${ic('filter', 15)}<select class="sel plain" data-act="sort"><option value="kurang" ${f.sort === 'kurang' ? 'selected' : ''}>Urutkan: defisit terbesar</option><option value="jt" ${f.sort === 'jt' ? 'selected' : ''}>Urutkan: jatuh tempo terdekat</option><option value="kol" ${f.sort === 'kol' ? 'selected' : ''}>Urutkan: kol tertinggi</option><option value="baki" ${f.sort === 'baki' ? 'selected' : ''}>Urutkan: baki terbesar</option></select></label>
       <div class="dl-g" role="group" aria-label="Unduh data penagihan"><button class="btn btn-secondary btn-sm" data-act="xlsx" title="Unduh Excel (.xlsx)">${ic('xls', 15, 'pos')} Excel</button><button class="btn btn-secondary btn-sm" data-act="pdf" title="Unduh PDF">${ic('pdf', 15, 'neg')} PDF</button><button class="btn btn-secondary btn-sm" data-act="cetak" title="Cetak">${ic('print', 15)} Cetak</button></div></div></div>
       <section class="card tbl-card" id="riskArea"></section>`;
-    h += `<section class="grid g12 gap-b">
+    // v1.9: panduan & status gateway WA hanya untuk peran yang diberi fitur WA (bawaan: Super Admin)
+    if (kirim) h += `<section class="grid g12 gap-b">
       <div class="card c8 pad-l"><div class="card-h"><h3>${ic('list', 19, 'pink')} Prosedur Penagihan Preventif via WA</h3></div>
         <p class="muted">Penagihan preventif dikirim berjenjang melalui gateway WhatsApp. Gunakan template yang sesuai tahapan:</p>
         <div class="grid g3 play">${[['TPL-001', 'H-7 Reminder', 'Pemberitahuan ramah jadwal angsuran & ketersediaan saldo.', 'info'], ['TPL-002', 'H-3 Alert Defisit', 'Peringatan kekurangan saldo untuk mencegah denda keterlambatan.', 'warn'], ['TPL-003', 'H-1 Kontak Langsung', 'Eskalasi pesan dengan permintaan konfirmasi setoran ke RM.', 'neg']].map((x, i) => `<div class="pl pl-${x[3]}"><b>${i + 1}. ${x[1]}</b><p>${x[2]}</p>${kirim ? `<button class="btn-link sm" data-act="pakaiTpl" data-v="${x[0]}">Pakai template ini ${ic('arrowright', 13)}</button>` : ''}</div>`).join('')}</div>
@@ -804,7 +862,7 @@ Pages.risiko = {
     if (!area) return;
     const allSel = rows.length && rows.every((d) => sel.has(d.id));
     area.innerHTML = `<div class="card-h pad"><div class="row-g"><span class="kpi-ic sm soft" style="--c:#7C3AED">${ic('layers', 17)}</span><div><h3>Daftar Debitur Berisiko Tinggi</h3><p>Sinkron dengan Google Sheets • diperbarui ${S.lastSync ? U.jam(S.lastSync) : '—'}</p></div></div><span class="muted">Menampilkan ${rows.length} dari ${U.num(L.length)} debitur</span></div>
-      ${L.length ? `<div class="tbl-wrap"><table class="tbl tbl-tagih"><thead><tr>${kirim ? `<th class="c w1"><input type="checkbox" data-act="selPage" ${allSel ? 'checked' : ''} aria-label="Pilih semua di halaman"></th>` : ''}<th class="stick-h">Nama Debitur</th><th>Rek Pinjaman</th><th>Rek Afil</th><th class="c">Produk</th><th class="c">Kol</th><th>Tgl Booking</th><th>Jatuh Tempo</th><th class="num">Plafon</th><th class="num">Baki Debet</th><th class="num">Angsuran</th><th class="num">Saldo Akhir</th><th class="num">Kekurangan Saldo</th><th>Indikator Risiko</th><th class="c">${kirim ? 'Aksi Cepat' : 'Detail'}</th></tr></thead><tbody>
+      ${L.length ? `<div class="tbl-wrap"><table class="tbl tbl-tagih"><thead><tr>${kirim ? `<th class="c w1"><input type="checkbox" data-act="selPage" ${allSel ? 'checked' : ''} aria-label="Pilih semua di halaman"></th>` : ''}<th class="stick-h">Nama Debitur</th><th>Rek Pinjaman</th><th>Rek Afil</th><th class="c">Produk</th><th class="c">Kol</th><th>Tgl Booking</th><th>Jatuh Tempo</th><th class="num">Maks Kredit</th><th class="num">Baki Debet</th><th class="num">Angsuran</th><th class="num">Saldo Akhir</th><th class="num">Kekurangan Saldo</th><th>Indikator Risiko</th><th class="c">${kirim ? 'Aksi Cepat' : 'Detail'}</th></tr></thead><tbody>
       ${rows.map((d) => `<tr class="${sel.has(d.id) ? 'row-sel' : ''}">${kirim ? `<td class="c"><input type="checkbox" data-act="sel" data-id="${esc(d.id)}" ${sel.has(d.id) ? 'checked' : ''} aria-label="Pilih ${esc(d.nm)}"></td>` : ''}
         <td class="stick"><div class="ent"><span class="avatar xs" style="--c:${UI.warnaProd(d.pr)}">${esc(U.inisial(d.nm))}</span><div><button class="lnk" data-detail="${esc(d.id)}"><b>${esc(d.nm)}</b></button>${UI.kontak(d)}</div></div></td>
         <td class="rek tnum">${d.rek ? esc(d.rek) : '<span class="muted">—</span>'}</td><td class="rek tnum">${d.ra ? esc(d.ra) : '<span class="muted">—</span>'}</td>
@@ -831,7 +889,7 @@ Pages.risiko = {
       kolom: [{ h: 'No', t: 'no' }, { h: 'Nama Debitur', t: 'ent', x: (d) => d.nm + (kontak(d) ? '\n' + kontak(d) : ''), p: (d) => ({ v: d.nm, l2: kontak(d) }) },
         { h: 'Rek Pinjaman', t: 'rek', x: (d) => d.rek || '' }, { h: 'Rek Afil', t: 'rek', x: (d) => d.ra || '' }, { h: 'Produk', t: 'prod', x: (d) => d.pr },
         { h: 'Kol', t: 'kol', x: (d) => d.kol }, { h: 'Tgl Booking', t: 'tgl', x: (d) => d.tb }, { h: 'Jatuh Tempo', t: 'tgl', x: (d) => d.jt, p: (d) => ({ v: d.jt ? U.tgl2(d.jt) : '', l2: Laporan.jtTeks(d) }) },
-        { h: 'Plafon', t: 'rp', sum: true, x: (d) => d.pl }, { h: 'Baki Debet', t: 'rp', sum: true, x: (d) => d.bd, p: (d) => ({ v: U.rpJ(d.bd), c: 'b' }) },
+        { h: 'Maks Kredit', t: 'rp', sum: true, x: (d) => d.pl }, { h: 'Baki Debet', t: 'rp', sum: true, x: (d) => d.bd, p: (d) => ({ v: U.rpJ(d.bd), c: 'b' }) },
         { h: 'Angsuran', t: 'rp', sum: true, x: (d) => d.an }, { h: 'Saldo Akhir', t: 'rp', sum: true, x: (d) => d.sa },
         { h: 'Kekurangan Saldo', t: 'rp', sum: true, x: (d) => ({ v: d.kurang, c: 'neg' }), p: (d) => ({ v: '-' + U.rpJ(d.kurang), c: 'neg' }) },
         { h: 'Indikator Risiko', t: 'risk', w: 26, x: (d) => [d.fBlokir ? 'Saldo blokir kosong' : '', d.fSaldo ? 'Saldo < angsuran' : ''].filter(Boolean).join(' & ') }]
@@ -956,7 +1014,7 @@ Pages.blast = {
         <button class="btn btn-sm btn-secondary" data-act="pilihSemua">Pilih semua valid</button><button class="btn btn-sm btn-ghost" data-act="kosongkan">Kosongkan</button></div></div>
       ${b.ids.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="c w1"></th><th class="stick-h">Debitur</th><th>Produk</th><th>Kol</th><th>No. WA</th><th class="num">Angsuran</th><th class="num">Kekurangan</th><th>Status kirim</th></tr></thead><tbody>
         ${rows.map((x) => { const d = x.d; if (!d) return ''; return `<tr class="${x.ok ? '' : 'row-off'}"><td class="c"><input type="checkbox" data-act="pilih" data-id="${esc(d.id)}" ${b.pilih.has(d.id) && x.ok ? 'checked' : ''} ${x.ok ? '' : 'disabled'}></td>
-          <td class="stick"><button class="lnk" data-detail="${esc(d.id)}"><b>${esc(d.nm)}</b></button><small class="muted">${esc(d.id)}</small></td><td>${UI.prod(d.pr)}</td><td>${UI.kol(d.kol, true)}</td><td class="tnum">${esc(d.wa || '—')}</td>${UI.uang(d.an)}<td class="num">${d.kurang ? `<span class="short">-Rp ${U.num(d.kurang)}</span>` : '<span class="muted">—</span>'}</td>
+          <td class="stick"><button class="lnk" data-detail="${esc(d.id)}"><b>${esc(d.nm)}</b></button><small class="muted">${esc(d.id)}</small></td><td>${UI.prod(d.pr)}</td><td>${UI.kol(d.kol, true)}</td><td class="tnum">${esc(d.wa || '—')}</td>${UI.uang(d.an)}<td class="num">${d.kurang ? `<span class="short">-Rp. ${U.num(d.kurang)}</span>` : '<span class="muted">—</span>'}</td>
           <td>${x.ok ? '<span class="pill pill-pos">' + ic('check', 12) + ' Siap</span>' : `<span class="pill pill-grey">${ic('ban', 12)} ${esc(x.alasan)}</span>`}</td></tr>`; }).join('')}
         </tbody></table></div>${L.length > per ? `<div class="pager"><div class="pg-info">Halaman ${b.hal} dari ${n}</div><div class="pg"><button class="pg-b" data-act="bhal" data-v="${b.hal - 1}" ${b.hal <= 1 ? 'disabled' : ''}>${ic('left', 15)}</button><button class="pg-b" data-act="bhal" data-v="${b.hal + 1}" ${b.hal >= n ? 'disabled' : ''}>${ic('right', 15)}</button></div></div>` : ''}`
         : App.kosong('users', 'Belum ada segmen', 'Pilih salah satu segmen di atas.')}
@@ -1254,7 +1312,7 @@ Pages.pengguna = {
   /** { namaPeran: [menu] } dari pengaturan (Super Admin tidak termasuk — selalu semua menu). */
   peranAkses() {
     let m = null; try { m = JSON.parse(S.setting.PERAN_AKSES || ''); } catch (e) { m = null; }
-    if (!m || typeof m !== 'object' || Array.isArray(m)) m = { RM: ['dashboard', 'kualitas', 'debitur', 'risiko', 'blast', 'log'], Manager: ['dashboard', 'kualitas', 'debitur', 'risiko', 'log'] };
+    if (!m || typeof m !== 'object' || Array.isArray(m)) m = { RM: ['dashboard', 'kualitas', 'debitur', 'risiko', 'log', 'pipeline'], Manager: ['dashboard', 'kualitas', 'debitur', 'risiko', 'log', 'pipeline'] };
     return m;
   },
   warna(peran) { if (peran === 'Admin') return 'pink'; const k = Object.keys(this.peranAkses()); const i = k.indexOf(peran); return WARNA_PERAN[(i < 0 ? 0 : i) % WARNA_PERAN.length]; },
@@ -1302,7 +1360,7 @@ Pages.pengguna = {
     const pakai = {}; (S.users || []).forEach((u) => { pakai[u.peran] = (pakai[u.peran] || 0) + 1; });
     const ubah = JSON.stringify(d) !== JSON.stringify(this.peranAkses());
     const cek = (on, attrs) => `<label class="sw-cell"><input type="checkbox" ${on ? 'checked' : ''} ${attrs}><i></i></label>`;
-    return `<div class="alert alert-info">${ic('shield', 16)}<div>Centang menu yang boleh dibuka tiap peran. Menu <b>Pengguna & Peran</b> serta pengaturan aplikasi hanya untuk <b>Super Admin</b>. Perubahan berlaku langsung untuk semua pengguna (dicek ulang di server).</div></div>
+    return `<div class="alert alert-info">${ic('shield', 16)}<div>Centang menu yang boleh dibuka tiap peran. Menu <b>Pengguna & Peran</b> serta pengaturan aplikasi hanya untuk <b>Super Admin</b>. Perubahan berlaku langsung untuk semua pengguna (dicek ulang di server).<br><b>Kolom WA Blast = seluruh fitur WhatsApp</b> (tombol Kirim WA, ikon chat di Daftar Debitur, WA Blast, tindak lanjut Kol & panduan penagihan WA). Bawaan v1.9: hanya Super Admin — centang untuk memunculkannya pada peran tertentu.</div></div>
       <section class="card tbl-card"><div class="tbl-wrap"><table class="tbl tbl-peran"><thead><tr><th class="stick-h">Peran</th>${MENU_PERAN.map((m) => `<th class="c">${esc(LABEL_MENU[m])}</th>`).join('')}<th class="c">Pengguna</th><th class="c">Aksi</th></tr></thead><tbody>
         <tr class="row-super"><td class="stick"><span class="tag pink">${ic('shield', 12)} Super Admin</span><small class="muted">Semua menu + Pengguna & Pengaturan</small></td>${MENU_PERAN.map(() => `<td class="c">${cek(true, 'disabled')}</td>`).join('')}<td class="c tnum">${U.num(pakai.Admin || 0)}</td><td class="c muted">—</td></tr>
         ${Object.keys(d).map((p) => `<tr><td class="stick"><span class="tag ${this.warna(p)}">${esc(App.labelPeran(p))}</span><small class="muted">${d[p].length} dari ${MENU_PERAN.length} menu</small></td>
@@ -1704,13 +1762,13 @@ Pages.pengaturan = {
     const tot = (L, k) => L.reduce((s, x) => s + (x[k] || 0), 0);
     const pindah = Object.keys(R.pindah || {}).filter((k) => R.pindah[k]);
     return `<div class="card pad-l rekon"><h3>${ic('layers', 18)} Cek kecocokan data per produk (rekonsiliasi)</h3>
-      <p class="muted">Bandingkan angka di bawah dengan pivot database Anda: <b>Baris</b> = jumlah baris per nilai produk/flag di sheet Debitur, <b>Plafon</b> (makskrd) & <b>Baki debet</b> dijumlah penuh. Tabel kedua = yang tampil di aplikasi (1 rekening pinjaman = 1 baris; Daftar Debitur SME menggabungkan CIF yang sama).</p>
+      <p class="muted">Bandingkan angka di bawah dengan pivot database Anda: <b>Baris</b> = jumlah baris per nilai produk/flag di sheet Debitur, <b>Maks Kredit</b> (makskrd) & <b>Baki debet</b> dijumlah penuh. Tabel kedua = yang tampil di aplikasi (1 rekening pinjaman = 1 baris; Daftar Debitur SME menggabungkan CIF yang sama).</p>
       <h5 class="dt-sub">Sheet Debitur (sumber) — ${U.num(R.baris)} baris</h5>
-      <div class="tbl-wrap"><table class="tbl sm"><thead><tr><th>Produk di sheet</th><th>Dibaca sebagai</th><th class="num">Baris</th><th class="num">Plafon</th><th class="num">Baki debet</th><th class="num">Ganda (diabaikan)</th><th class="num">Tanpa kunci</th></tr></thead><tbody>
+      <div class="tbl-wrap"><table class="tbl sm"><thead><tr><th>Produk di sheet</th><th>Dibaca sebagai</th><th class="num">Baris</th><th class="num">Maks Kredit</th><th class="num">Baki debet</th><th class="num">Ganda (diabaikan)</th><th class="num">Tanpa kunci</th></tr></thead><tbody>
         ${R.sumber.map((x) => `<tr class="${x.pr && !S.prodMap[x.pr] ? 'row-off' : ''}"><td><b>${esc(x.asli)}</b></td><td>${x.pr ? (S.prodMap[x.pr] ? UI.prod(x.pr) : `<span class="muted">${esc(x.pr)} — tidak ditampilkan</span>`) : '<span class="muted">—</span>'}</td><td class="num tnum">${U.num(x.n)}</td><td class="num tnum">${n(x.pl)}</td><td class="num tnum">${n(x.bd)}</td><td class="num tnum ${x.dup ? 'warn' : 'muted'}">${U.num(x.dup)}</td><td class="num tnum ${x.tanpa ? 'neg' : 'muted'}">${U.num(x.tanpa)}</td></tr>`).join('')}
         <tr class="tot"><td colspan="2"><b>Total</b></td><td class="num tnum"><b>${U.num(tot(R.sumber, 'n'))}</b></td><td class="num tnum"><b>${n(tot(R.sumber, 'pl'))}</b></td><td class="num tnum"><b>${n(tot(R.sumber, 'bd'))}</b></td><td class="num tnum">${U.num(tot(R.sumber, 'dup'))}</td><td class="num tnum">${U.num(tot(R.sumber, 'tanpa'))}</td></tr></tbody></table></div>
       <h5 class="dt-sub">Tampil di aplikasi</h5>
-      <div class="tbl-wrap"><table class="tbl sm"><thead><tr><th>Produk</th><th class="num">Rekening</th><th class="num">Aktif</th><th class="num">CIF unik</th><th class="num">Plafon</th><th class="num">Baki debet</th></tr></thead><tbody>
+      <div class="tbl-wrap"><table class="tbl sm"><thead><tr><th>Produk</th><th class="num">Rekening</th><th class="num">Aktif</th><th class="num">CIF unik</th><th class="num">Maks Kredit</th><th class="num">Baki debet</th></tr></thead><tbody>
         ${R.tampil.map((x) => `<tr><td>${UI.prod(x.pr)}</td><td class="num tnum">${U.num(x.n)}</td><td class="num tnum">${U.num(x.aktif)}</td><td class="num tnum">${U.num(x.cif)}</td><td class="num tnum">${n(x.pl)}</td><td class="num tnum">${n(x.bd)}</td></tr>`).join('')}
         <tr class="tot"><td><b>Total</b></td><td class="num tnum"><b>${U.num(tot(R.tampil, 'n'))}</b></td><td class="num tnum">${U.num(tot(R.tampil, 'aktif'))}</td><td class="num tnum">${U.num(tot(R.tampil, 'cif'))}</td><td class="num tnum"><b>${n(tot(R.tampil, 'pl'))}</b></td><td class="num tnum"><b>${n(tot(R.tampil, 'bd'))}</b></td></tr></tbody></table></div>
       <ul class="rekon-ket muted sm">
@@ -1725,10 +1783,10 @@ Pages.pengaturan = {
   // ---------- v1.4: Import dari spreadsheet lain dengan pemetaan kolom kustom ----------
   FIELD_IMP: {
     umum: [['nm', 'Nama Debitur'], ['pic', 'Kontak (PIC)'], ['wa', 'No. WA / HP'], ['cif', 'CIF'], ['rp', 'Rek Pinjaman (kunci)'], ['ra', 'Rek Afil'], ['pr', 'Produk'],
-      ['pl', 'Plafon'], ['bd', 'Baki Debet'], ['an', 'Angsuran'], ['sb', 'Saldo Blokir'], ['sa', 'Saldo Akhir'], ['jt', 'Jatuh Tempo'], ['tb', 'Tgl Booking'], ['kol', 'Kol'], ['st', 'Status'],
-      ['un', 'Unit (kode kantor)'], ['rm', 'RM'], ['np', 'NPP RM'], ['sg', 'Segmen (SME / SBP)'], ['oo', 'Opt-out WA'], ['jw', 'Jangka Waktu'], ['tg', 'Tanggal Base Data (posisi data)']],
-    pmi: [['nm', 'Nama Debitur'], ['rp', 'Rek Pinjaman (kunci)'], ['ra', 'Rek Afil'], ['wa', 'No. WA / HP'], ['cif', 'CIF'], ['pt', 'Mitra KUR PMI (PT)'], ['pl', 'Plafon'], ['bd', 'Baki Debet'], ['an', 'Angsuran'],
-      ['sb', 'Saldo Blokir'], ['sa', 'Saldo Akhir'], ['jt', 'Jatuh Tempo'], ['tb', 'Tgl Booking'], ['jw', 'Jangka Waktu'], ['kol', 'Kol'], ['st', 'Status'], ['un', 'Unit (kode kantor)'], ['rm', 'RM'], ['np', 'NPP RM'], ['oo', 'Opt-out WA'], ['tg', 'Tanggal Base Data (posisi data)']]
+      ['pl', 'Maks Kredit'], ['bd', 'Baki Debet'], ['an', 'Angsuran'], ['sb', 'Saldo Blokir'], ['sa', 'Saldo Akhir'], ['jt', 'Jatuh Tempo'], ['tb', 'Tgl Booking'], ['kol', 'Kol'], ['st', 'Status'],
+      ['un', 'Unit (kode kantor)'], ['rm', 'RM'], ['np', 'NPP RM'], ['sg', 'Segmen (SME / SBP)'], ['oo', 'Opt-out WA'], ['jw', 'Jangka Waktu'], ['bg', 'Suku Bunga (%)'], ['rs', 'Restrukturisasi'], ['tg', 'Tanggal Base Data (posisi data)']],
+    pmi: [['nm', 'Nama Debitur'], ['rp', 'Rek Pinjaman (kunci)'], ['ra', 'Rek Afil'], ['wa', 'No. WA / HP'], ['cif', 'CIF'], ['pt', 'Mitra KUR PMI (PT)'], ['pl', 'Maks Kredit'], ['bd', 'Baki Debet'], ['an', 'Angsuran'],
+      ['sb', 'Saldo Blokir'], ['sa', 'Saldo Akhir'], ['jt', 'Jatuh Tempo'], ['tb', 'Tgl Booking'], ['jw', 'Jangka Waktu'], ['bg', 'Suku Bunga (%)'], ['kol', 'Kol'], ['st', 'Status'], ['rs', 'Restrukturisasi'], ['un', 'Unit (kode kantor)'], ['rm', 'RM'], ['np', 'NPP RM'], ['oo', 'Opt-out WA'], ['tg', 'Tanggal Base Data (posisi data)']]
   },
   impState() {
     if (!this.imp) this.imp = { src: '', info: null, muat: false, buka: '', profil: [{ jenis: 'umum', aktif: true, sheet: 'Debitur', baris: 1, kolom: {} }, { jenis: 'pmi', aktif: false, sheet: '', baris: 1, kolom: {} }],
