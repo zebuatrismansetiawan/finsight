@@ -9,7 +9,7 @@
 // ============================================================================
 const UI = (() => {
   const { esc, ic } = U;
-  const warnaProd = (k) => (S.prodMap[k] || {}).warna || '#64748B';
+  const warnaProd = (k) => U.warna((S.prodMap[k] || {}).warna);   // v1.11.2: hanya #RRGGBB
   const prod = (k) => `<span class="chip-p" style="--c:${warnaProd(k)}">${esc(k)}</span>`;
   const kol = (k, kecil) => `<span class="kol k${k}"><i></i>Kol. ${k}${kecil ? '' : ' <em>(' + KOL[k].s + ')</em>'}</span>`;
   const status = (s) => `<span class="pill ${s === 'Aktif' ? 'pill-pos' : 'pill-grey'}">${esc(s)}</span>`;
@@ -1699,7 +1699,7 @@ Pages.pengaturan = {
         <div class="src-st ${g.lewatSekarang ? 'ok' : ''}">${ic(g.lewatSekarang ? 'ok' : 'info', 18)}<div><b>${g.aktif ? 'Gerbang aktif' : g.rahasiaCocok ? 'Aplikasi sudah lewat Worker — siap diaktifkan' : 'Aplikasi belum lewat Worker'}</b><small>${g.lewatSekarang ? 'Permintaan ini lewat Cloudflare' + (g.ip ? ' • IP ' + esc(g.ip) : '') + (g.negara ? ' • ' + esc(g.negara) : '') : 'GAS_URL di js/config.js masih menunjuk langsung ke Apps Script.'}</small></div></div>
         ${g.aktif ? '' : `<ol class="kam-steps"><li>Buat rahasia acak: <button class="btn btn-secondary btn-sm" data-act="gwAcak">${ic('dice', 14)} Buat rahasia</button> lalu salin.</li><li>Pasang <code>worker.js</code> di Cloudflare; isi variabel <code>GAS_URL</code>, <code>ALLOWED_ORIGINS</code>, dan secret <code>GATEWAY_SECRET</code> (rahasia di atas).</li><li>Ganti <code>GAS_URL</code> di <code>js/config.js</code> ke alamat Worker, push, muat ulang aplikasi.</li><li>Tempel rahasia yang sama di bawah → <b>Aktifkan gerbang</b>.</li></ol>`}
         <div class="row-g">${g.aktif ? '' : `<input id="gwSecret" type="password" class="grow" placeholder="Rahasia gerbang (≥ 32 karakter)" autocomplete="off"><button class="btn btn-primary" data-act="gwAktif">${ic('lock', 16)} Aktifkan gerbang</button>`}${g.aktif ? `<button class="btn btn-danger-soft" data-act="gwOff">Matikan gerbang</button>` : ''}</div>
-        <p class="muted sm">${ic('info', 13)} Darurat (Worker bermasalah): jalankan <code>matikanGerbang</code> dari editor Apps Script, lalu kembalikan GAS_URL ke URL /exec.</p></div>
+        <p class="muted sm">${ic('info', 13)} Darurat (Worker bermasalah): jalankan <code>matikanGerbang</code> dari editor Apps Script, lalu kembalikan GAS_URL ke URL /exec dan tambahkan kembali <code>https://script.google.com https://script.googleusercontent.com</code> di <code>connect-src</code> (CSP) pada <code>index.html</code>.</p></div>
       <div class="card pad-l"><h3>${ic('key', 18)} Masa berlaku sandi awal</h3><p class="muted">Sandi awal (= NPP) hanya berlaku sekian jam sejak akun dibuat atau direset. Setelah itu wajib Reset akses — mencegah orang lain mengaktifkan akun yang belum dipakai.</p>
         <div class="row-g"><input id="aktJam" type="number" min="1" max="720" value="${esc(k.aktivasiJam)}" style="max-width:120px"><span class="muted">jam</span><button class="btn btn-primary" data-act="aktSimpan">${ic('check', 16)} Simpan</button></div></div>`;
   },

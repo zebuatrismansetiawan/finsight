@@ -8,6 +8,8 @@ const U = (() => {
   const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
   const esc = (s) => String(s === null || s === undefined ? '' : s)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  /** v1.11.2: warna aman untuk atribut style — hanya #RRGGBB, selain itu warna bawaan. */
+  const warna = (v, def = '#64748B') => (/^#[0-9A-Fa-f]{6}$/.test(String(v || '')) ? String(v) : def);
 
   /** Ikon SVG inline (Lucide, stroke 2). */
   function ic(name, size = 18, cls = '') {
@@ -265,7 +267,7 @@ const U = (() => {
 
   return {
     proper: (t) => properTeks(String(t || ''), { awal: true }), properAuto, mataAuto, pasangMata,
-    $, $$, esc, ic, num, dec, rp, rpS, rpJ, rpJt, rpParts, pct, tgl, tgl2, periodeLabel, jam, tglJam, isoLokal, selisihHari,
+    $, $$, esc, warna, ic, num, dec, rp, rpS, rpJ, rpJt, rpParts, pct, tgl, tgl2, periodeLabel, jam, tglJam, isoLokal, selisihHari,
     tambahHari, periodeGeser, debounce, inisial, unduh, b64ToBlob, salin, toast, modal, konfirmasi, initTip, BLN, BULAN
   };
 })();

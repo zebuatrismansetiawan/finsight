@@ -192,7 +192,7 @@ const SEG = (() => {
 // ============================================================================
 //  APLIKASI
 // ============================================================================
-const VERSI_APP = '1.11.0';   // versi frontend (config.js milik Anda tidak perlu diubah)
+const VERSI_APP = '1.11.2';   // versi frontend (config.js milik Anda tidak perlu diubah)
 const App = (() => {
   const { $, $$, esc, ic } = U;
   let halaman = 'dashboard';
@@ -263,12 +263,18 @@ const App = (() => {
     baru.sort((a, b) => ((urutan.indexOf(a) + 1 || 99) - (urutan.indexOf(b) + 1 || 99)) || a.localeCompare(b));
     S.produk = (S.produk || []).concat(baru.map((k, i) => ({ kode: k, nama: (PRODUK_TAMBAHAN[k] || [k])[0], urut: 100 + i, warna: (PRODUK_TAMBAHAN[k] || [0, '#64748B'])[1] })));
   }
+  /** v1.11.2: warna produk dari server/cache hanya boleh #RRGGBB (dipakai di atribut style) → selain itu warna bawaan. */
+  function bersihWarnaProduk() { (S.produk || []).forEach((p) => { if (p) p.warna = U.warna(p.warna); }); }
+  function petaProduk() {
+    bersihWarnaProduk();
+    S.prodMap = {}; S.produk.forEach((p) => { S.prodMap[p.kode] = p; });
+  }
   function terapkanData(ds) {
     S.ds = ds; S.ver = ds.ver;
     dscSimpan(S.tglPilih || '', ds);                          // v1.8
     S.D = M.decode(ds);
     lengkapiProduk();
-    S.prodMap = {}; S.produk.forEach((p) => { S.prodMap[p.kode] = p; });
+    petaProduk();
     S.byId = {}; S.D.forEach((d) => { S.byId[d.id] = d; });
     M.reset();
     // bersihkan pilihan yang sudah tidak ada
@@ -282,7 +288,7 @@ const App = (() => {
     if (!S.periode || S.periode > S.periodeIni) S.periode = S.periodeIni;
     if (d.tpl) S.tpl = d.tpl;
     if (d.ds) { S.tglPilih = ''; terapkanData(d.ds); }
-    else { S.prodMap = {}; S.produk.forEach((p) => { S.prodMap[p.kode] = p; }); M.reset(); }
+    else { petaProduk(); M.reset(); }
     S.lastSync = Date.now();
   }
 
@@ -646,7 +652,7 @@ const App = (() => {
   async function validasiTgl(t, ver) {
     const r = await Api.call('data.debitur', { tgl: t, ver });
     if (!r.success || !r.data || r.data.notModified || !r.data.ds) return;
-    if (r.data.produk) S.produk = r.data.produk;
+    if (r.data.produk) { S.produk = r.data.produk; bersihWarnaProduk(); }
     if (S.tglPilih !== t) { dscSimpan(t, r.data.ds); return; }
     terapkanData(r.data.ds);
     if (!t) simpanLokal();
@@ -1134,7 +1140,7 @@ const App = (() => {
     } else mulai();
   }
 
-  return { init, mulai, render, go, detail, blastKe, param, segarNav, pilihTgl, tglChip, bannerTgl, tglTerbaru, tglAktif, eksporXlsx, eksporPdf, cetak, kosong, muatData, muatLog, simpanLokal, terapkanBoot, hapusLokal, hapusCacheLain,tutupPopover, popover, segPipeline, get halaman() { return halaman; }, logoSvg, logoHtml, brand, simpanBrand, segarBrand, pasangFavicon, aksesKu, boleh, labelPeran, keluarPaksa, aktif: () => Idle.reset(), Sync: () => Sync };
+  return { init, mulai, render, go, detail, blastKe, param, segarNav, pilihTgl, tglChip, bannerTgl, tglTerbaru, tglAktif, eksporXlsx, eksporPdf, cetak, kosong, muatData, muatLog, simpanLokal, terapkanBoot, hapusLokal, hapusCacheLain,tutupPopover, popover, segPipeline, get halaman() { return halaman; }, logoSvg, logoHtml, logoValid, brand, simpanBrand, segarBrand, pasangFavicon, aksesKu, boleh, labelPeran, keluarPaksa, aktif: () => Idle.reset(), Sync: () => Sync };
 })();
 
 document.addEventListener('DOMContentLoaded', App.init);

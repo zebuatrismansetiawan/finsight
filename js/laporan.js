@@ -146,7 +146,7 @@ table{border-collapse:collapse}
     const ring = (spec.ringkasan || []).slice(0, 6);
     const kelas = [spec.tema || '', kol.length > 15 ? 'rapat' : ''].filter(Boolean).join(' ');   // v1.10: ≥ 16 kolom → huruf sedikit lebih rapat
     return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(spec.judul)}</title><style>${CSS.replace('__ORI__', lanskap ? 'landscape' : 'portrait')}</style></head><body${kelas ? ` class="${esc(kelas)}"` : ''}>
-<table class="kop"><tr>${logo ? `<td class="kl"><img class="logo" src="${logo}" alt=""></td>` : ''}<td class="kn"><div class="app">${esc(b.nama)}</div><div class="ins">${esc(ins || 'Monitoring Portofolio Kredit & Penagihan')}</div></td>
+<table class="kop"><tr>${App.logoValid(logo) ? `<td class="kl"><img class="logo" src="${esc(logo)}" alt=""></td>` : ''}<td class="kn"><div class="app">${esc(b.nama)}</div><div class="ins">${esc(ins || 'Monitoring Portofolio Kredit & Penagihan')}</div></td>
 <td class="kr"><div class="lbl">LAPORAN</div><div class="jdl">${esc(spec.judul)}</div>${spec.sub ? `<div class="sub">${esc(spec.sub)}</div>` : ''}</td></tr></table>
 <div class="garis"></div>
 <table class="meta"><tr><td><b>Filter:</b> ${esc(spec.filter || 'Semua data')}</td><td class="r"><b>Dicetak:</b> ${esc(metaCetak())}</td></tr></table>
