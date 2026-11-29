@@ -36,6 +36,17 @@ const U = (() => {
   }
   /** Nominal tabel (v1.9: sama dengan rpS) — Rp 999.568.274 → "Rp. 999,5 Jt", Rp 1 M → "Rp. 1,0 M". */
   function rpJ(n) { return rpS(n); }
+  /** v1.10 — menu Daftar Debitur & Penagihan: nominal < 1 Jt tetap bersatuan Jt (1 desimal, dipotong).
+   *  735.000 → "Rp. 0,7 Jt" • 45.000 → "Rp. 0,04 Jt" • 5.000 → "Rp. <0,01 Jt" • 0 → "Rp. 0" • ≥ 1 Jt sama dengan rpS. */
+  function rpJt(n) {
+    n = Number(n) || 0;
+    const a = Math.abs(n), s = n < 0 ? '-' : '';
+    if (!a) return 'Rp. 0';
+    if (a >= 1e6) return rpS(n);
+    if (a >= 1e5) return s + 'Rp. ' + dec(potong(a / 1e6, 1), 1) + ' Jt';
+    if (a >= 1e4) return s + 'Rp. ' + dec(potong(a / 1e6, 2), 2) + ' Jt';
+    return s + 'Rp. <0,01 Jt';
+  }
   function rpParts(n) {           // {angka, satuan} untuk KPI besar
     const s = rpS(n, { long: true });
     const m = s.match(/^(-?Rp\. [\d.,]+)\s?(.*)$/);
@@ -254,7 +265,7 @@ const U = (() => {
 
   return {
     proper: (t) => properTeks(String(t || ''), { awal: true }), properAuto, mataAuto, pasangMata,
-    $, $$, esc, ic, num, dec, rp, rpS, rpJ, rpParts, pct, tgl, tgl2, periodeLabel, jam, tglJam, isoLokal, selisihHari,
+    $, $$, esc, ic, num, dec, rp, rpS, rpJ, rpJt, rpParts, pct, tgl, tgl2, periodeLabel, jam, tglJam, isoLokal, selisihHari,
     tambahHari, periodeGeser, debounce, inisial, unduh, b64ToBlob, salin, toast, modal, konfirmasi, initTip, BLN, BULAN
   };
 })();

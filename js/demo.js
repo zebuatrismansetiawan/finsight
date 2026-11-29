@@ -87,7 +87,7 @@ window.DemoAPI = (() => {
   // v1.7: produk di luar daftar (mis. OTHERS) tidak ditampilkan — hanya dilaporkan di rekonsiliasi
   const LUAR_DEMO = { OTHERS: 18 };
   rows.sort((a, b) => (a[0] < b[0] ? 1 : -1));
-  const COLS = ['id', 'nm', 'cif', 'pic', 'wa', 'wv', 'pr', 'pl', 'bd', 'jt', 'st', 'kol', 'sb', 'sa', 'an', 'oo', 'rm', 'kl', 'rp', 'ra', 'pt', 'il', 'jw', 'bt', 'sx', 'tb', 'un', 'np', 'sg', 'hm', 'pu', 'bg', 'rs'];   // v1.9: + bg (suku bunga %), rs (restrukturisasi)
+  const COLS = ['id', 'nm', 'cif', 'pic', 'wa', 'wv', 'pr', 'pl', 'bd', 'jt', 'st', 'kol', 'sb', 'sa', 'an', 'oo', 'rm', 'kl', 'rp', 'ra', 'pt', 'il', 'jw', 'bt', 'sx', 'tb', 'un', 'np', 'sg', 'hm', 'pu', 'bg', 'rs', 'ut', 'tpk', 'tbg'];   // v1.9: + bg (suku bunga %), rs (restrukturisasi); v1.10: + ut (umur tunggakan, hari), tpk / tbg (tunggakan pokok / bunga)
   // v1.6: debitur SME dengan CIF sama & beberapa rekening pinjaman (BCM; 1 CIF BCM + SCF; 1 CIF dengan Rek Afil sama)
   (() => {
     const bcm = rows.filter((r) => r[6] === 'BCM' && r[10] === 'Aktif').slice(0, 4);
@@ -109,6 +109,13 @@ window.DemoAPI = (() => {
   (() => { const a = rows.find((r) => r[6] === 'CCC' && r[10] === 'Aktif'); if (!a) return; const b = a.slice(); b.jw0 = a.jw0; b[0] = a[2] + '-10' + String(no + 7).padStart(8, '0'); b[18] = '10' + String(no + 7).padStart(8, '0'); b[7] = Math.round(a[7] / 2); b[8] = Math.round(a[8] / 2); rows.push(b); })();
   // v1.9: suku bunga (% per tahun) & restrukturisasi — data fiktif
   rows.forEach((r, i) => { const h = (i * 37) % 100; r[31] = r[6] === 'KUR PMI' || r[6] === 'KUR' ? 6 : [8.5, 9, 9.25, 10.5, 11][i % 5]; r[32] = h < 6 ? 'Ya' : 'Tidak'; });
+  // v1.10: umur tunggakan & tunggakan pokok / bunga — data fiktif (hanya Kol. 2–5 aktif yang menunggak)
+  rows.forEach((r, i) => {
+    const kol = +r[11] || 1, akt = r[10] === 'Aktif', an = +r[14] || 0;
+    if (!akt || kol < 2) { r[33] = 0; r[34] = 0; r[35] = 0; return; }
+    r[33] = [0, 0, 12, 75, 150, 240][kol] + (i * 7) % 29;
+    r[34] = an * (kol - 1); r[35] = Math.round(an * 0.18 * (kol - 1) / 1e3) * 1e3;
+  });
   let sumberPt = null;                                         // v1.5: sumber KUR PMI per PT (simulasi)
   let ver = String(Date.now()), lver = '1', sver = '1.1.1';
   function terapkanSumber() {
@@ -527,6 +534,13 @@ window.DemoAPI = (() => {
         return fail('Aksi tidak dikenal.', 'VALIDATION');
       }
       case 'data.snapshot': return ok({ snap, periode: PERIODE });
+      case 'data.banding': {                                       // v1.10: pembanding Dashboard (tanggal base data bulan lalu)
+        const t = String(d.tgl || '');
+        if (!tglList().includes(t)) return ok({ tgl: t, ada: false, rows: [] });
+        const agg = {};
+        dsUntuk(u, t).rows.forEach((r) => { const k = r[6] + '|' + (r[10] === 'Aktif' ? String(r[11]) : 'L'); const a = agg[k] || (agg[k] = [0, 0, 0]); a[0]++; a[1] += +r[7] || 0; a[2] += +r[8] || 0; });
+        return ok({ tgl: t, ada: true, rows: Object.keys(agg).sort().map((k) => { const p = k.split('|'); return [p[0], p[1]].concat(agg[k]); }) });
+      }
       case 'cache.refresh': return ok({ ver, berubah: false }, 'Data sudah paling baru.');
       case 'snapshot.jalankan': return ok({ r: { ok: true, periode: PERIODE }, snap }, 'Snapshot periode ' + PERIODE + ' diperbarui.');
       case 'auth.me': return ok({ me: me(u), totpAktif: true, sandiHari: sisaHari(cred()[u.npp]), sandiBerlaku: SANDI_HARI });

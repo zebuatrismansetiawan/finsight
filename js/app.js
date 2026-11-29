@@ -54,7 +54,11 @@ const M = (() => {
         sg: c.sg === undefined ? '' : String(r[c.sg] || ''), hm: c.hm === undefined ? 0 : +r[c.hm] || 0,
         pu: c.pu === undefined ? '' : String(r[c.pu] || ''),                                                   // v1.6: Perusahaan (tempat kerja KUR PMI)
         bg: c.bg === undefined || r[c.bg] === '' || r[c.bg] === null || r[c.bg] === undefined ? '' : +r[c.bg] || '',   // v1.9: suku bunga (%)
-        rs: c.rs === undefined ? '' : String(r[c.rs] || '')                                                    // v1.9: restrukturisasi
+        rs: c.rs === undefined ? '' : String(r[c.rs] || ''),                                                   // v1.9: restrukturisasi
+        // v1.10: umur tunggakan (hari), tunggakan pokok & bunga (Rp) — '' bila kolom kosong / tidak ada
+        ut: c.ut === undefined || r[c.ut] === '' || r[c.ut] === null || r[c.ut] === undefined ? '' : +r[c.ut] || 0,
+        tpk: c.tpk === undefined || r[c.tpk] === '' || r[c.tpk] === null || r[c.tpk] === undefined ? '' : +r[c.tpk] || 0,
+        tbg: c.tbg === undefined || r[c.tbg] === '' || r[c.tbg] === null || r[c.tbg] === undefined ? '' : +r[c.tbg] || 0
       };
       // v1.3: id = CIF (Debitur Umum) / Rek Afil (KUR PMI); nomor rekening pinjaman tetap dari Rek_Pinjaman
       o.rek = o.rp || o.il || (c.jw === undefined ? o.id : '');
@@ -116,16 +120,19 @@ const M = (() => {
     return cache('s|' + p + '|' + pr, () => {
       const rows = S.snap.filter((r) => r[0] === p && (!pr || pr === 'ALL' || r[1] === pr));
       if (!rows.length) return null;
-      const o = { n: 0, aktif: 0, plafon: 0, baki: 0, lunas: 0, kol: { 1: { n: 0, b: 0 }, 2: { n: 0, b: 0 }, 3: { n: 0, b: 0 }, 4: { n: 0, b: 0 }, 5: { n: 0, b: 0 } }, pp: {} };
-      rows.forEach((r) => {
-        const k = r[2], n = r[3], pl = r[4], b = r[5];
-        o.n += n; o.plafon += pl; o.baki += b;
-        if (!o.pp[r[1]]) o.pp[r[1]] = { n: 0, plafon: 0, baki: 0 };
-        o.pp[r[1]].n += n; o.pp[r[1]].plafon += pl; o.pp[r[1]].baki += b;
-        if (k === 'L') o.lunas += n; else if (o.kol[k]) { o.kol[k].n += n; o.kol[k].b += b; o.aktif += n; }
-      });
-      return o;
+      return snapDari(rows);
     });
+  }
+  function snapDari(rows) {
+    const o = { n: 0, aktif: 0, plafon: 0, baki: 0, lunas: 0, kol: { 1: { n: 0, b: 0 }, 2: { n: 0, b: 0 }, 3: { n: 0, b: 0 }, 4: { n: 0, b: 0 }, 5: { n: 0, b: 0 } }, pp: {} };
+    rows.forEach((r) => {
+      const k = r[2], n = r[3], pl = r[4], b = r[5];
+      o.n += n; o.plafon += pl; o.baki += b;
+      if (!o.pp[r[1]]) o.pp[r[1]] = { n: 0, plafon: 0, baki: 0 };
+      o.pp[r[1]].n += n; o.pp[r[1]].plafon += pl; o.pp[r[1]].baki += b;
+      if (k === 'L') o.lunas += n; else if (o.kol[k]) { o.kol[k].n += n; o.kol[k].b += b; o.aktif += n; }
+    });
+    return o;
   }
   const periodes = () => cache('per', () => {
     const s = new Set(S.snap.map((r) => r[0])); s.add(S.periodeIni);
@@ -140,8 +147,15 @@ const M = (() => {
     return snap(p, pr);
   }
   const delta = (a, b) => (b ? ((a - b) / Math.abs(b)) * 100 : null);
+  /** v1.10: agregat dari baris [produk, kol|'L', jumlah, maks kredit, baki] (pembanding Dashboard dari tanggal base data) —
+   *  bentuk sama dengan snap(): { n, aktif, plafon, baki, lunas, kol, pp }. */
+  function agregatBaris(rows, pr) {
+    const L = (rows || []).filter((r) => !pr || pr === 'ALL' || r[0] === pr);
+    if (!L.length) return null;
+    return snapDari(L.map((r) => ['', r[0], r[1], r[2], r[3], r[4]]));
+  }
 
-  return { decode, reset, byProduk, kpi, perProduk, kol, risiko, tagih, gerak, snap, periodes, agregat, delta };
+  return { decode, reset, byProduk, kpi, perProduk, kol, risiko, tagih, gerak, snap, periodes, agregat, delta, agregatBaris };
 })();
 
 // ============================================================================
@@ -178,7 +192,7 @@ const SEG = (() => {
 // ============================================================================
 //  APLIKASI
 // ============================================================================
-const VERSI_APP = '1.9.0';   // versi frontend (config.js milik Anda tidak perlu diubah)
+const VERSI_APP = '1.10.0';   // versi frontend (config.js milik Anda tidak perlu diubah)
 const App = (() => {
   const { $, $$, esc, ic } = U;
   let halaman = 'dashboard';

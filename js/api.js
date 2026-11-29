@@ -19,7 +19,7 @@ const Api = (() => {
   if (sesi && sesi.exp && sesi.exp < Date.now()) sesi = null;
 
   const inflight = {};
-  let epoch = 0;
+  let epoch = 0, verServer = '';
   const pendengar = { auth: [], net: [] };
 
   function simpanSesi(token, me, exp) {
@@ -55,8 +55,11 @@ const Api = (() => {
         body: JSON.stringify(body)
       });
       const txt = await res.text();
-      try { return JSON.parse(txt); }
+      let j;
+      try { j = JSON.parse(txt); }
       catch (e) { throw new Error(galatHtml(txt)); }
+      if (j && j.v) verServer = String(j.v);               // v1.10: versi backend (fitur baru dipakai hanya bila server mendukung)
+      return j;
     } finally { clearTimeout(t); }
   }
 
@@ -102,7 +105,9 @@ const Api = (() => {
 
   return {
     DEMO, belumDiatur, call, batch: batchCalls,
-    get sesi() { return sesi; }, simpanSesi, expDariToken,
+    get sesi() { return sesi; }, get verServer() { return verServer; }, simpanSesi, expDariToken,
+    /** v1.10: versi backend ≥ v (mis. '1.10.0')? Mode demo selalu true. */
+    serverMin: (v) => { if (DEMO) return true; const a = verServer.split('.').map(Number), b = String(v).split('.').map(Number); for (let i = 0; i < 3; i++) { if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0); } return true; },
     onAuth: (f) => pendengar.auth.push(f), onNet: (f) => pendengar.net.push(f)
   };
 })();

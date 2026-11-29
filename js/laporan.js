@@ -36,11 +36,11 @@ const Laporan = (() => {
   const tipe = (k) => Object.assign({}, TIPE[k.t] || TIPE.teks, k);
 
   /** Nilai tampilan sebuah sel untuk HTML (PDF/Cetak). */
-  function selHtml(k, d, i) {
+  function selHtml(k, d, i, fmt) {
     if (k.t === 'no') return { v: U.num(i + 1) };
-    const p = k.p ? k.p(d, i) : (k.x ? k.x(d, i) : '');
+    const p = k.p ? k.p(d, i, fmt) : (k.x ? k.x(d, i) : '');
     const o = p && typeof p === 'object' && !Array.isArray(p) ? p : { v: p };
-    if (k.t === 'rp' && typeof o.v === 'number') o.v = U.rpJ(o.v);         // v1.9: Rp. x,x Jt / M (1 desimal dipotong)
+    if (k.t === 'rp' && typeof o.v === 'number') o.v = (fmt || U.rpJ)(o.v);   // v1.9: Rp. x,x Jt / M; v1.10: < 1 Jt tetap Jt (Daftar Debitur & Penagihan)
     if (k.t === 'num' && typeof o.v === 'number') o.v = U.num(o.v);
     if (k.t === 'pct' && typeof o.v === 'number') o.v = U.pct(o.v * 100);
     if (k.t === 'tgl' && /^\d{4}-\d{2}-\d{2}/.test(o.v || '')) o.v = U.tgl2(o.v);
@@ -108,16 +108,18 @@ table{border-collapse:collapse}
 .tagih .garis{background:#E11D48;border-right-color:#DB2777}.tagih .kop .lbl{color:#E11D48}.tagih .ring td{background:#FFF1F2;border-color:#FECDD3}.tagih .ring .kl{color:#9F1239}
 .tagih .data th{background:#FFF1F2;color:#881337;border-bottom-color:#E11D48}.tagih .ring td:nth-child(2) .kv{color:#BE123C}
 .bag{margin:14px 0 6px;font-size:9.5pt;font-weight:bold;color:#831843;border-left:3px solid #DB2777;padding-left:7px;page-break-after:avoid}
+.rapat .data th{font-size:6pt;letter-spacing:.2px;padding:5px 3px}.rapat .data td{font-size:6.9pt;padding:4px 3px}.rapat .data .l2{font-size:5.9pt}.rapat .chip{font-size:6pt;padding:1px 4px}.rapat .data tfoot td{padding:5px 3px}
 .ft{margin-top:10px;font-size:6.6pt;color:#94A3B8;border-top:1px solid #EEEDF5;padding-top:5px}
 .ft b{color:#64748B}`;
 
   /** Tabel data (thead + tbody + tfoot total) untuk 1 bagian laporan. */
-  function tabelHtml(kolom, semua, maks, satuan) {
+  function tabelHtml(kolom, semua, maks, satuan, fmt) {
     const kol = kolom.map(tipe);
     const data = semua.slice(0, maks || 1e9);
+    const rpF = fmt || U.rpJ;
     const th = kol.map((k) => `<th class="a-${k.a}">${esc(k.h)}</th>`).join('');
     const tb = data.map((d, i) => '<tr>' + kol.map((k) => {
-      const o = selHtml(k, d, i);
+      const o = selHtml(k, d, i, rpF);
       const cls = ['a-' + k.a, k.t === 'rek' ? 'rek' : '', o.c || ''].filter(Boolean).join(' ');
       return `<td class="${cls}">${isiHtml(k, o)}</td>`;
     }).join('') + '</tr>').join('');
@@ -125,7 +127,7 @@ table{border-collapse:collapse}
     if (kol.some((k) => k.sum)) {
       const iLbl = kol.findIndex((k) => !k.sum && k.t !== 'no');
       tf = '<tfoot><tr>' + kol.map((k, i) => {
-        if (k.sum) { const t = semua.reduce((s, d, j) => { const v = k.x(d, j); return s + (Number(v && typeof v === 'object' ? v.v : v) || 0); }, 0); return `<td class="a-r">${esc(k.t === 'rp' ? U.rpJ(t) : U.num(t))}</td>`; }
+        if (k.sum) { const t = semua.reduce((s, d, j) => { const v = k.x(d, j); return s + (Number(v && typeof v === 'object' ? v.v : v) || 0); }, 0); return `<td class="a-r">${esc(k.t === 'rp' ? rpF(t) : U.num(t))}</td>`; }
         return i === iLbl ? `<td>Total (${U.num(semua.length)} ${esc(satuan || 'baris')})</td>` : '<td></td>';
       }).join('') + '</tr></tfoot>';
     }
@@ -137,11 +139,13 @@ table{border-collapse:collapse}
     const kol = spec.kolom.map(tipe);
     const lanskap = spec.orientasi ? spec.orientasi === 'landscape' : kol.length > 7;
     const ins = [b.sub, st.NAMA_INSTITUSI, st.NAMA_CABANG].filter(Boolean).join(' • ');
-    const utama = tabelHtml(spec.kolom, spec.data, spec.maks, spec.satuan);
+    const fmt = spec.rpJt ? U.rpJt : U.rpJ;                          // v1.10: Daftar Debitur & Penagihan → < 1 Jt tetap bersatuan Jt
+    const utama = tabelHtml(spec.kolom, spec.data, spec.maks, spec.satuan, fmt);
     // v1.9: bagian tambahan (mis. Kualitas Kredit: per produk & pergerakan Kol.) — judul + tabel
-    const bagian = (spec.bagian || []).filter((x) => x && x.data && x.data.length).map((x) => `<div class="bag">${esc(x.judul)}</div>` + tabelHtml(x.kolom, x.data, spec.maks, x.satuan).html).join('');
+    const bagian = (spec.bagian || []).filter((x) => x && x.data && x.data.length).map((x) => `<div class="bag">${esc(x.judul)}</div>` + tabelHtml(x.kolom, x.data, spec.maks, x.satuan, fmt).html).join('');
     const ring = (spec.ringkasan || []).slice(0, 6);
-    return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(spec.judul)}</title><style>${CSS.replace('__ORI__', lanskap ? 'landscape' : 'portrait')}</style></head><body${spec.tema ? ` class="${esc(spec.tema)}"` : ''}>
+    const kelas = [spec.tema || '', kol.length > 15 ? 'rapat' : ''].filter(Boolean).join(' ');   // v1.10: ≥ 16 kolom → huruf sedikit lebih rapat
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(spec.judul)}</title><style>${CSS.replace('__ORI__', lanskap ? 'landscape' : 'portrait')}</style></head><body${kelas ? ` class="${esc(kelas)}"` : ''}>
 <table class="kop"><tr>${logo ? `<td class="kl"><img class="logo" src="${logo}" alt=""></td>` : ''}<td class="kn"><div class="app">${esc(b.nama)}</div><div class="ins">${esc(ins || 'Monitoring Portofolio Kredit & Penagihan')}</div></td>
 <td class="kr"><div class="lbl">LAPORAN</div><div class="jdl">${esc(spec.judul)}</div>${spec.sub ? `<div class="sub">${esc(spec.sub)}</div>` : ''}</td></tr></table>
 <div class="garis"></div>
@@ -170,17 +174,33 @@ ${utama.html}${bagian}
 
   // ---------- PDF (server) ----------
   /** Mengembalikan true bila PDF berhasil dibuat (v1.9: dipakai tombol Unduh untuk fase selesai/gagal). */
+  /** v1.10: kompres HTML laporan (gzip → base64) sebelum dikirim — unggahan ± 8–10× lebih kecil. '' bila browser tidak mendukung. */
+  async function gzipB64(teks) {
+    if (typeof CompressionStream === 'undefined' || typeof Response === 'undefined') return '';
+    try {
+      const st = new Blob([teks]).stream().pipeThrough(new CompressionStream('gzip'));
+      const b = new Uint8Array(await new Response(st).arrayBuffer());
+      let bin = '';
+      for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+      return btoa(bin);
+    } catch (e) { return ''; }
+  }
   async function pdf(spec, btn) {
     if (!spec.data.length) { U.toast('Tidak ada data untuk diekspor.', 'warn'); return false; }
     if (Api.DEMO) { U.toast('Mode demo: PDF dibuat lewat dialog cetak (pilih "Simpan sebagai PDF").', 'info', 5000); await cetak(spec); return true; }
     if (btn) { btn.disabled = true; btn.dataset.l = btn.innerHTML; btn.innerHTML = '<span class="spin"></span> Membuat PDF…'; }
-    const doc = html(Object.assign({}, spec, { maks: MAKS_PDF }), await logoPng());
-    const r = await Api.call('ekspor.pdf', { judul: spec.judul, html: doc, jumlah: Math.min(spec.data.length, MAKS_PDF), filter: spec.filter }, { timeout: 120000 });
-    if (btn) { btn.disabled = false; btn.innerHTML = btn.dataset.l; }
-    if (!r.success) { U.toast(r.message, 'err'); return false; }
-    U.unduh(U.b64ToBlob(r.data.base64, 'application/pdf'), r.data.nama);
-    U.toast(r.data.url ? 'PDF diunduh & tersimpan di folder Drive “Ekspor Laporan”.' : 'PDF diunduh.', 'ok', 5000);
-    return true;
+    try {
+      await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));   // v1.10: indikator tergambar dulu
+      const doc = html(Object.assign({}, spec, { maks: MAKS_PDF }), await logoPng());
+      const isi = { judul: spec.judul, jumlah: Math.min(spec.data.length, MAKS_PDF), filter: spec.filter };
+      const gz = Api.serverMin('1.10.0') && doc.length > 20000 ? await gzipB64(doc) : '';
+      if (gz) isi.htmlGz = gz; else isi.html = doc;
+      const r = await Api.call('ekspor.pdf', isi, { timeout: 120000 });
+      if (!r.success) { U.toast(r.message, 'err'); return false; }
+      U.unduh(U.b64ToBlob(r.data.base64, 'application/pdf'), r.data.nama);
+      U.toast(r.data.url ? 'PDF diunduh & tersimpan di folder Drive “Ekspor Laporan”.' : r.data.antre ? 'PDF diunduh. Salinannya disimpan ke folder Drive “Ekspor Laporan” dalam beberapa menit.' : 'PDF diunduh.', 'ok', 5000);
+      return true;
+    } finally { if (btn) { btn.disabled = false; btn.innerHTML = btn.dataset.l; } }
   }
 
   // ---------- Excel ----------
@@ -216,30 +236,55 @@ ${utama.html}${bagian}
     return true;
   }
 
-  /** v1.9 — kolom ekspor Daftar Debitur (Excel, PDF & Cetak): No, Nama Debitur, Rek Pinjaman, Rek Afil, Produk, Maks Kredit,
-   *  Baki Debet, Kol, Tgl Booking, Jatuh Tempo, Angsuran, Saldo Blokir, Saldo Akhir, Restrukturisasi, Status. */
+  // ---------- v1.10: kolom bersama (Umur Tunggakan, Tgk Pokok, Tgk Bunga, RM Pengelola) ----------
+  const ada = (v) => v !== '' && v !== null && v !== undefined;
+  const kUmur = () => ({ h: 'Umur Tunggakan', t: 'num', w: 12, x: (d) => (ada(d.ut) ? +d.ut : ''),
+    p: (d) => (ada(d.ut) ? { v: U.num(d.ut) + ' hari', c: +d.ut > 0 ? 'warn b' : '' } : '') });
+  const kTgk = (h, f) => ({ h, t: 'rp', sum: true, x: (d) => (ada(d[f]) ? +d[f] : ''),
+    p: (d) => (ada(d[f]) ? { v: +d[f], c: +d[f] > 0 ? 'neg' : '' } : '') });
+  const rmTeks = (d) => d.rm || (d.np ? 'NPP ' + d.np : '');
+  const kRm = () => ({ h: 'RM Pengelola', t: 'teks', w: 20, x: (d) => rmTeks(d) });
+
+  /** v1.10 — kolom ekspor Daftar Debitur (Excel, PDF & Cetak): No, Nama Debitur, Rek Pinjaman, Rek Afil, Produk, Maks Kredit,
+   *  Baki Debet, Kol, Tgl Booking, Jatuh Tempo, Angsuran, Saldo Blokir, Saldo Akhir, Umur Tunggakan, Tgk Pokok, Tgk Bunga,
+   *  Restrukturisasi, RM Pengelola, Status. Debitur SME dengan beberapa rekening diekspor 1 baris per rekening (lihat Pages.debitur.laporan). */
   function kolomDebitur() {
     const kontak = (d) => [d.wa, d.pic].filter(Boolean).join(' • ');
     const restruk = (d) => (d.grup ? (d.grup.some((z) => /^ya/i.test(z.rs || '')) ? 'Ya' : (d.grup.map((z) => z.rs).find(Boolean) || '')) : (d.rs || ''));
     return [
       { h: 'No', t: 'no' },
       { h: 'Nama Debitur', t: 'ent', x: (d) => d.nm + (kontak(d) ? '\n' + kontak(d) : ''), p: (d) => ({ v: d.nm, l2: kontak(d) }) },
-      // v1.6: debitur SME per CIF (beberapa rekening) → semua rekening ditulis
       { h: 'Rek Pinjaman', t: 'rek', x: (d) => (d.grup ? d.grup.map((z) => z.rek).filter(Boolean).join(', ') : d.rek || '') },
       { h: 'Rek Afil', t: 'rek', x: (d) => (d.grup ? Array.from(new Set(d.grup.map((z) => z.ra).filter((v) => v && !/^0+$/.test(v)))).join(', ') || d.ra || '' : d.ra || '') },
       { h: 'Produk', t: 'prod', x: (d) => (d.prs ? d.prs.join(', ') : d.pr) },
       { h: 'Maks Kredit', t: 'rp', sum: true, x: (d) => d.pl },
-      { h: 'Baki Debet', t: 'rp', sum: true, x: (d) => d.bd, p: (d) => ({ v: U.rpJ(d.bd), c: 'b' + (d.kol === 5 ? ' neg' : '') }) },
+      { h: 'Baki Debet', t: 'rp', sum: true, x: (d) => d.bd, p: (d) => ({ v: d.bd, c: 'b' + (d.kol === 5 ? ' neg' : '') }) },
       { h: 'Kol', t: 'kol', x: (d) => (d.aktif ? d.kol : '') },
       { h: 'Tgl Booking', t: 'tgl', x: (d) => d.tb || '' },
       { h: 'Jatuh Tempo', t: 'tgl', x: (d) => d.jt, p: (d) => ({ v: d.jt ? U.tgl2(d.jt) : '', l2: jtTeks(d) }) },
       { h: 'Angsuran', t: 'rp', sum: true, x: (d) => d.an },
       { h: 'Saldo Blokir', t: 'rp', sum: true, x: (d) => (d.sb === null || d.sb === undefined ? (d.aktif ? { v: 'Kosong', c: 'neg' } : '') : (d.fBlokir ? { v: d.sb, c: 'neg' } : d.sb)),
-        p: (d) => (d.sb === null || d.sb === undefined ? (d.aktif ? { v: 'Kosong', c: 'neg' } : '') : { v: U.rpJ(d.sb), c: d.fBlokir ? 'neg' : '' }) },
-      { h: 'Saldo Akhir', t: 'rp', sum: true, x: (d) => (d.fSaldo ? { v: d.sa, c: 'neg' } : d.sa), p: (d) => ({ v: U.rpJ(d.sa), c: d.fSaldo ? 'neg' : '' }) },
+        p: (d) => (d.sb === null || d.sb === undefined ? (d.aktif ? { v: 'Kosong', c: 'neg' } : '') : { v: +d.sb || 0, c: d.fBlokir ? 'neg' : '' }) },
+      { h: 'Saldo Akhir', t: 'rp', sum: true, x: (d) => (d.fSaldo ? { v: d.sa, c: 'neg' } : d.sa), p: (d) => ({ v: d.sa, c: d.fSaldo ? 'neg' : '' }) },
+      kUmur(), kTgk('Tgk Pokok', 'tpk'), kTgk('Tgk Bunga', 'tbg'),
       { h: 'Restrukturisasi', t: 'teks', w: 15, x: (d) => restruk(d), p: (d) => { const v = restruk(d); return { v, c: /^ya/i.test(v) ? 'warn b' : '' }; } },
+      kRm(),
       { h: 'Status', t: 'status', x: (d) => d.st }
     ];
+  }
+  /** v1.10 — kolom ekspor Penagihan (Excel, PDF & Cetak): No, Nama Debitur, Rek Pinjaman, Rek Afil, Produk, Kol, Tgl Booking,
+   *  Jatuh Tempo, Maks Kredit, Baki Debet, Angsuran, Saldo Akhir, Kekurangan Saldo, Umur Tunggakan, Tgk Pokok, Tgk Bunga,
+   *  RM Pengelola, Indikator Risiko. */
+  function kolomTagih() {
+    const kontak = (d) => [d.wa, d.oo ? 'opt-out' : ''].filter(Boolean).join(' • ');
+    return [{ h: 'No', t: 'no' }, { h: 'Nama Debitur', t: 'ent', x: (d) => d.nm + (kontak(d) ? '\n' + kontak(d) : ''), p: (d) => ({ v: d.nm, l2: kontak(d) }) },
+      { h: 'Rek Pinjaman', t: 'rek', x: (d) => d.rek || '' }, { h: 'Rek Afil', t: 'rek', x: (d) => d.ra || '' }, { h: 'Produk', t: 'prod', x: (d) => d.pr },
+      { h: 'Kol', t: 'kol', x: (d) => d.kol }, { h: 'Tgl Booking', t: 'tgl', x: (d) => d.tb }, { h: 'Jatuh Tempo', t: 'tgl', x: (d) => d.jt, p: (d) => ({ v: d.jt ? U.tgl2(d.jt) : '', l2: jtTeks(d) }) },
+      { h: 'Maks Kredit', t: 'rp', sum: true, x: (d) => d.pl }, { h: 'Baki Debet', t: 'rp', sum: true, x: (d) => d.bd, p: (d) => ({ v: d.bd, c: 'b' }) },
+      { h: 'Angsuran', t: 'rp', sum: true, x: (d) => d.an }, { h: 'Saldo Akhir', t: 'rp', sum: true, x: (d) => d.sa },
+      { h: 'Kekurangan Saldo', t: 'rp', sum: true, x: (d) => ({ v: d.kurang, c: 'neg' }), p: (d) => ({ v: -d.kurang, c: 'neg' }) },
+      kUmur(), kTgk('Tgk Pokok', 'tpk'), kTgk('Tgk Bunga', 'tbg'), kRm(),
+      { h: 'Indikator Risiko', t: 'risk', w: 26, x: (d) => [d.fBlokir ? 'Saldo blokir kosong' : '', d.fSaldo ? 'Saldo < angsuran' : ''].filter(Boolean).join(' & ') }];
   }
   function jtTeks(d) {
     if (!d.aktif || d.dd === null || d.dd === undefined) return '';
@@ -248,5 +293,5 @@ ${utama.html}${bagian}
     return 'H-' + d.dd;
   }
 
-  return { xlsx, pdf, cetak, html, kolomDebitur, jtTeks, umumXlsx, MAKS_PDF };
+  return { xlsx, pdf, cetak, html, kolomDebitur, kolomTagih, jtTeks, umumXlsx, MAKS_PDF };
 })();
