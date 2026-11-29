@@ -1,10 +1,64 @@
-# Panduan Instalasi FinSight v1.10.0
+# Panduan Instalasi FinSight v1.11.0
 
 Monitoring Portofolio Kredit & Penagihan — Google Apps Script (backend REST API) + frontend PWA (GitHub Pages / Vercel) + Cloudflare (opsional, disarankan)
 
 ---
 
-## ⬆️ Upgrade dari v1.9.0 ke v1.10.0 (aplikasi yang sudah berjalan)
+## ⬆️ Upgrade dari v1.10.0 ke v1.11.0 (aplikasi yang sudah berjalan)
+
+Data, akun, kata sandi, authenticator, token Fonnte, logo, URL `/exec`, **Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` Anda tidak berubah.** Tidak ada kolom / sheet baru di database. Fitur lain di luar 2 poin di bawah tidak diubah.
+
+**Yang berubah di v1.11.0**
+
+| # | Perubahan |
+|---|---|
+| 1 | **Pengguna berstatus Nonaktif** (Pengguna & Peran → Edit Pengguna → Status = *Nonaktif*): saat login muncul notifikasi **"Status Anda Nonaktif, silahkan Hubungi Administrator !!"** (di kotak login dan pop-up). Pesan ini hanya muncul bila kata sandi yang diketik **benar** — sandi salah tetap "NPP atau kata sandi salah" agar status akun tidak terbaca orang lain. Pengguna yang **sedang masuk** lalu dinonaktifkan Super Admin langsung dikeluarkan dengan pesan yang sama. Di **Pipeline → Tambah Pipeline**, pengguna Nonaktif **tidak dimunculkan** di pilihan **Nama RM / Nama PRM-ARM** (berlaku langsung setelah status disimpan; server juga menolak pipeline atas nama pengguna Nonaktif) |
+| 2 | **Import Data → sumber baru "Full Name Debitur Umum"**: 1 sheet sumber berisi **CIF** dan **Full Name**. Nama lengkap dicocokkan ke Debitur Umum lewat **nomor CIF** — contoh: di sheet JBA tertulis *ANXXXXXX*, di sheet Full Name *ANDI PRATAMA* → **ANDI PRATAMA** dipakai sebagai Nama Debitur di **database (sheet Debitur) dan semua menu** (Dashboard, Daftar Debitur, Detail, Penagihan, unduhan, WA). **CIF tidak ditemukan di Full Name → tetap memakai nama dari sheet JBA.** Rekening yang **sudah ada** di database (semua tanggal base data) ikut diganti tanpa perlu centang *Timpa*. CIF dicocokkan tanpa memperhatikan nol di depan / format angka (`12345678` = `0012345678`) |
+
+**A. Backend (Apps Script)** — ganti **3 berkas**
+
+1. Buka proyek Apps Script FinSight. Ganti **seluruh isi** berkas **`Kode`, `Auth`, `Migrasi`** dengan berkas baru dari paket.
+   (`Data`, `Setup`, `Ekspor`, `Akses`, `Blast`, `Analisa`, `Keamanan`, `Pipeline`, `appsscript.json` **tidak berubah**.)
+2. Simpan (Ctrl+S). **Tidak perlu** menjalankan `setupAppEnvironment` (tidak ada kolom baru) — boleh dijalankan, aman diulang.
+3. **Deploy → Kelola deployment → ✏️ Edit → Versi: Versi baru → Deploy.** (URL `/exec` tetap sama.)
+
+**B. Frontend (Vercel / GitHub Pages)**
+
+1. Ekstrak `finsight-frontend-v1.11.0.zip` ke folder baru → **pilih semua isinya** (Ctrl+A) → salin → buka folder repository `finsight` → tempel → pilih **"Replace the files in the destination / Ganti file di tujuan"** (**jangan Skip**). ZIP tidak berisi `js/config.js`.
+2. Dari terminal di folder repository:
+   ```bash
+   git status
+   ```
+   Harus muncul **modified** antara lain `index.html`, `sw.js`, `js/app.js`, `js/auth.js`, `js/pages.js`, `js/pipeline.js`, `js/demo.js`. Lalu:
+   ```bash
+   git add .
+   git commit -m "FinSight v1.11.0"
+   git push
+   ```
+3. Tunggu Vercel **Ready** → buka **https://finsightbbjba.vercel.app/sw.js** harus tertulis `finsight-v1.11.0` → buka aplikasi → **Ctrl+Shift+R** → footer **v1.11.0**.
+4. (Opsional) ubah baris `window.APP_VERSION` di `js/config.js` menjadi `'1.11.0'`.
+
+**C. Cloudflare Worker** — **tidak berubah**.
+
+**D. Memakai sumber Full Name (Super Admin)**
+
+| # | Langkah |
+|---|---|
+| 1 | Di spreadsheet sumber (yang sama dengan sheet JBA), siapkan 1 sheet, mis. **`Full Name`**, berisi kolom **CIF** dan **Full Name** (judul *CIF / No CIF / Nomor CIF* dan *Full Name / Nama Lengkap / Nama Sesuai KTP* dikenali otomatis) |
+| 2 | **Pengaturan → Import Data** → tempel URL sumber → **Baca spreadsheet** |
+| 3 | Kartu **Full Name Debitur Umum** → centang → **Sheet Full Name** = `Full Name` → (bila judul kolom berbeda) **Atur kolom** → pilih kolom *CIF (kunci kecocokan)* & *Full Name (nama lengkap)* |
+| 4 | Pastikan kartu **Debitur Umum** memetakan kolom **CIF** (judul CIF dikenali otomatis) |
+| 5 | **Pindai** → periksa baris *Full Name Debitur Umum* (berapa nama dibaca & berapa rekening akan diganti) dan contoh *CIF • Nama sebelumnya • Full Name* → **Jalankan import** |
+| 6 | Pemetaan tersimpan; import base data berikutnya otomatis memakai Full Name. Untuk memperbarui nama saja (tanpa base data baru), cukup centang **Full Name Debitur Umum** (Debitur Umum boleh tidak dicentang) → **Jalankan import** |
+
+> **Catatan v1.11**
+> - Bila 1 CIF tercatat lebih dari sekali di sheet Full Name dengan nama berbeda, **nama pertama** yang dipakai (dilaporkan di hasil Pindai).
+> - Pencocokan berlaku untuk semua rekening dengan CIF itu (termasuk debitur dengan beberapa rekening pinjaman). Detail KUR PMI yang diambil dari sheet per PT (Mitra KUR PMI) tetap mengikuti sumber PT.
+> - Status Nonaktif tetap diatur di **Pengguna & Peran → Edit Pengguna → Status**. Mengaktifkan kembali → pengguna dapat masuk seperti biasa.
+
+<details>
+<summary><b>Riwayat: upgrade dari v1.9.0 ke v1.10.0</b></summary>
+
 
 Data, akun, kata sandi, authenticator, token Fonnte, logo, URL `/exec`, **Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` Anda tidak berubah.** Hanya 3 kolom baru di sheet `Debitur` (dibuat otomatis). Fitur lain di luar 9 poin di bawah tidak diubah.
 
@@ -66,6 +120,8 @@ Data, akun, kata sandi, authenticator, token Fonnte, logo, URL `/exec`, **Cloudf
 > - **Perubahan vs bulan lalu** butuh data pembanding: snapshot otomatis bulan lalu (Snapshot_Kol) atau base data bertanggal (`Tgl_Data`) yang lebih lama dari posisi yang tampil. Bila belum ada snapshot bulan lalu dan base data baru memiliki 1 tanggal, kartu menulis "—" dan tooltip *Belum ada data bulan lalu*.
 > - **Umur Tunggakan** dibaca sebagai jumlah hari (`45`, `45 hari`); **Tgk Pokok/Bunga** sebagai nominal Rupiah. Sel kosong ditulis kosong (berbeda dengan 0).
 > - **Salinan PDF di Drive** kini muncul di folder *Ekspor Laporan* paling lambat ± 5 menit setelah unduhan (nama berkas tetap memakai jam unduhan). Berkas PDF yang Anda unduh tidak berubah.
+
+</details>
 
 <details>
 <summary><b>Riwayat: upgrade dari v1.8.0 ke v1.9.0</b></summary>
@@ -633,14 +689,14 @@ HP / Laptop  →  Vercel / GitHub Pages (frontend PWA)  ──fetch JSON──�
 | `Data.gs` | Apps Script | Baca Sheets, cache berlapis (terkompresi & per tanggal *(v1.8)*), dataset debitur, snapshot kolektibilitas, pengaturan, peran & Mitra KUR PMI |
 | `Blast.gs` | Apps Script | Template WA, antrean WA blast (Fonnte), log |
 | `Ekspor.gs` | Apps Script | Laporan PDF (tampilan sama dengan aplikasi) ke folder Drive (v1.10: HTML terkompresi, cache PDF 10 menit, salinan Drive diantrekan) |
-| `Migrasi.gs` | Apps Script | Import data dari spreadsheet lain (dry-run, aman diulang, pemetaan kolom per data) |
+| `Migrasi.gs` | Apps Script | Import data dari spreadsheet lain (dry-run, aman diulang, pemetaan kolom per data; v1.11: sumber Full Name Debitur Umum, kunci CIF) |
 | `Setup.gs` | Apps Script | Instalasi otomatis, data contoh, fungsi darurat |
 | `Keamanan.gs` | Apps Script | Gerbang Cloudflare, Turnstile, blokir per IP, masa berlaku sandi awal, pemeriksaan keamanan (`cekKeamanan`, `matikanTurnstile`, `matikanGerbang`) |
 | `Analisa.gs` | Apps Script | Perangkat Analisa KUR PMI (format, penanda tangan, data import massal), Format Excel *(v1.7)* & format surat Word (Drive) |
 | `Pipeline.gs` *(v1.7)* | Apps Script | Pipeline SME (RM) & SBP (PRM/ARM): simpan, hak lihat sesuai cakupan & peran (v1.9: RM hanya SME, PRM/ARM hanya SBP), total baki debet RM/PRM/ARM |
 | `worker.js` (+ `wrangler.toml` opsional) | **Cloudflare Workers — bukan Apps Script** | Gerbang API (lihat Bagian 6b). Jangan ditempel ke editor Apps Script |
 | `appsscript.json` | Apps Script | Zona waktu Asia/Jakarta & setelan Web App |
-| `finsight-frontend-v1.10.0.zip` | GitHub Pages / Vercel | Isi folder ini = isi repository (index.html di root). Tidak berisi `js/config.js` — instalasi baru: buat `js/config.js` sesuai langkah 3.2 |
+| `finsight-frontend-v1.11.0.zip` | GitHub Pages / Vercel | Isi folder ini = isi repository (index.html di root). Tidak berisi `js/config.js` — instalasi baru: buat `js/config.js` sesuai langkah 3.2 |
 
 > **Mode demo.** Sebelum backend terpasang, frontend otomatis berjalan dengan data fiktif. Buka `index.html` lewat server lokal atau GitHub Pages lalu login dengan NPP `10001` (Super Admin), `20001` (RM), atau `30001` (Manager). Kata sandi pertama = NPP. Kode authenticator demo ditampilkan di layar.
 
@@ -1100,6 +1156,9 @@ Browser memeriksa versi data setiap 30 detik (Pengaturan → `POLLING_DETIK`, 15
 | Tata letak (v1.10) | Daftar Debitur di laptop & HP | Laptop: tab Semua/SME/SBP & 3 tombol 1 baris; HP: Unduh dan Sinkronkan berdampingan |
 | Dashboard (v1.10) | Kartu Total Maks Kredit & Jatuh Tempo ≤ 30 Hari | Perubahan vs bulan lalu terisi; klik kartu JT → Daftar Debitur dengan jumlah sama |
 | Grafik (v1.10) | Dashboard → Performa per Produk Kredit | Urutan BCM, BWU, CCC, KUR, KPP DEMAND, KUR PMI |
+| Akun Nonaktif (v1.11) | Super Admin set Status = Nonaktif → pengguna itu login dengan sandi benar | Notifikasi "Status Anda Nonaktif, silahkan Hubungi Administrator !!"; sandi salah → "NPP atau kata sandi salah" |
+| Pipeline (v1.11) | Pipeline → Tambah Pipeline → Nama RM | Pengguna Nonaktif tidak ada di pilihan |
+| Full Name (v1.11) | Import Data → Full Name Debitur Umum → Pindai → Jalankan import | Debitur dengan CIF cocok tampil dengan nama lengkap di semua menu; CIF tidak cocok tetap nama dari JBA |
 | Daftar Debitur (v1.8) | Daftar Debitur → SME → filter Kol. 1 | 5 kotak: Total Debitur = "Total: N debitur", Total Baki Debet, Lancar, Perhatian, NPL; rapi di HP (2 + 3 kotak) |
 | KUR PMI tanpa filter (v1.8) | Saklar ON, login PRM/ARM 67221 | KUR PMI milik NPP 53221 ikut tampil (dan sebaliknya); produk lain tetap NPP sendiri; saklar OFF → hanya miliknya |
 | Penagihan (v1.8) | Buka menu Penagihan | Tidak ada debitur KUR PMI; filter produk tanpa KUR PMI |
@@ -1125,6 +1184,8 @@ Browser memeriksa versi data setiap 30 detik (Pengaturan → `POLLING_DETIK`, 15
 | RM tidak melihat Pipeline SBP (v1.9) | Pipeline per peran: RM = SME, PRM / ARM = SBP | Normal. Pipeline SBP diisi PRM / ARM (atau atasan / Super Admin) |
 | Kolom Umur Tunggakan / Tgk Pokok / Tgk Bunga kosong di unduhan (v1.10) | Kolom belum dipetakan atau rekening lama tidak ditimpa | Import Data → Atur kolom → *Umur Tunggakan (hari)*, *Tgk Pokok*, *Tgk Bunga* → Jalankan import dengan **Timpa data yang sudah ada** |
 | Dashboard: "Perubahan vs bulan lalu" masih "—" (v1.10) | Belum ada snapshot bulan lalu **dan** belum ada base data bertanggal (`Tgl_Data`) bulan lalu | Import base data posisi akhir bulan lalu (dengan Tanggal Base Data), atau tunggu snapshot otomatis akhir bulan |
+| Nama debitur masih tersamar (mis. ANXXXXXX) (v1.11) | CIF tidak ada di sheet Full Name, kolom CIF Debitur Umum belum dipetakan, atau kartu Full Name belum dicentang | Periksa hasil **Pindai** (jumlah CIF cocok / tidak ditemukan); petakan CIF di Atur kolom Debitur Umum & sheet Full Name; centang Full Name Debitur Umum → Jalankan import |
+| Pengguna Nonaktif masih muncul di Nama RM (v1.11) | Halaman Pipeline dibuka sebelum status disimpan | Tutup form, buka ulang Tambah Pipeline (daftar disegarkan otomatis) |
 | PDF belum muncul di folder Drive "Ekspor Laporan" (v1.10) | Salinan Drive diantrekan & disimpan pemicu `warmupCache` | Tunggu ± 5 menit. Pastikan pemicu `warmupCache` aktif (Pemicu → 4 pemicu dari setup) |
 | "Proses di server melebihi batas waktu Apps Script" (v1.8) | Import / data sangat besar melebihi batas 6 menit Apps Script | Aplikasi otomatis mengulang per profil; bila masih gagal, centang 1 profil saja lalu jalankan. Import aman diulang |
 | "Kuota harian Google Apps Script sedang habis" (v1.8) | Kuota akun Google (UrlFetch / waktu pemicu) habis | Tunggu beberapa menit / esok hari; kurangi WA blast besar bersamaan |

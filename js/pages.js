@@ -1506,6 +1506,7 @@ Pages.pengguna = {
       btn.disabled = false;
       if (!r.success) { this.muat(); return U.toast(r.message, 'err'); }
       m.close(); U.toast(r.message, 'ok'); this.muat();
+      if (typeof PIPE !== 'undefined') PIPE.t = 0;             // v1.11: pilihan Nama RM di Pipeline disegarkan (status / peran berubah)
     };
   },
   async simpanPeran(d) {
@@ -1862,10 +1863,14 @@ Pages.pengaturan = {
       ['ut', 'Umur Tunggakan (hari)'], ['tpk', 'Tgk Pokok'], ['tbg', 'Tgk Bunga'], ['tg', 'Tanggal Base Data (posisi data)']],
     pmi: [['nm', 'Nama Debitur'], ['rp', 'Rek Pinjaman (kunci)'], ['ra', 'Rek Afil'], ['wa', 'No. WA / HP'], ['cif', 'CIF'], ['pt', 'Mitra KUR PMI (PT)'], ['pl', 'Maks Kredit'], ['bd', 'Baki Debet'], ['an', 'Angsuran'],
       ['sb', 'Saldo Blokir'], ['sa', 'Saldo Akhir'], ['jt', 'Jatuh Tempo'], ['tb', 'Tgl Booking'], ['jw', 'Jangka Waktu'], ['bg', 'Suku Bunga (%)'], ['kol', 'Kol'], ['st', 'Status'], ['rs', 'Restrukturisasi'],
-      ['ut', 'Umur Tunggakan (hari)'], ['tpk', 'Tgk Pokok'], ['tbg', 'Tgk Bunga'], ['un', 'Unit (kode kantor)'], ['rm', 'RM'], ['np', 'NPP RM'], ['oo', 'Opt-out WA'], ['tg', 'Tanggal Base Data (posisi data)']]
+      ['ut', 'Umur Tunggakan (hari)'], ['tpk', 'Tgk Pokok'], ['tbg', 'Tgk Bunga'], ['un', 'Unit (kode kantor)'], ['rm', 'RM'], ['np', 'NPP RM'], ['oo', 'Opt-out WA'], ['tg', 'Tanggal Base Data (posisi data)']],
+    // v1.11: sumber Full Name — nama lengkap Debitur Umum dicocokkan lewat CIF
+    nama: [['cif', 'CIF (kunci kecocokan)'], ['nm', 'Full Name (nama lengkap)']]
   },
+  /** v1.11: posisi profil di daftar: 0 = Debitur Umum, 1 = Debitur KUR PMI, 2 = Full Name. */
+  idxProfil(j) { return j === 'pmi' ? 1 : j === 'nama' ? 2 : 0; },
   impState() {
-    if (!this.imp) this.imp = { src: '', info: null, muat: false, buka: '', profil: [{ jenis: 'umum', aktif: true, sheet: 'Debitur', baris: 1, kolom: {} }, { jenis: 'pmi', aktif: false, sheet: '', baris: 1, kolom: {} }],
+    if (!this.imp) this.imp = { src: '', info: null, muat: false, buka: '', profil: [{ jenis: 'umum', aktif: true, sheet: 'Debitur', baris: 1, kolom: {} }, { jenis: 'pmi', aktif: false, sheet: '', baris: 1, kolom: {} }, { jenis: 'nama', aktif: false, sheet: '', baris: 1, kolom: {} }],
       lain: { Pengguna: { on: false, nama: 'Pengguna' }, Template_WA: { on: false, nama: 'Template_WA' } } };
     return this.imp;
   },
@@ -1878,7 +1883,7 @@ Pages.pengaturan = {
     if (ketik && ketik.value.trim()) I.src = ketik.value.trim();
     if (r.success) {
       if (r.data.sumber && !I.src) I.src = r.data.sumber;
-      (r.data.profil || []).forEach((p) => { const i = p.jenis === 'pmi' ? 1 : 0; I.profil[i] = Object.assign(I.profil[i], p, { kolom: Object.assign({}, p.kolom || {}) }); });
+      (r.data.profil || []).forEach((p) => { const i = this.idxProfil(p.jenis); I.profil[i] = Object.assign(I.profil[i], p, { kolom: Object.assign({}, p.kolom || {}) }); });
       if (r.data.sheets) Object.keys(I.lain).forEach((k) => { if (r.data.sheets[k]) { I.lain[k].on = true; I.lain[k].nama = r.data.sheets[k]; } });
     }
     if (App.halaman === 'pengaturan' && (S.f.set || {}).tab === 'impor') App.render({ tetap: true });
@@ -1899,7 +1904,7 @@ Pages.pengaturan = {
     const { esc } = U;
     const s = spek || '';
     const tetap = s.indexOf('tetap:') === 0;
-    let opsi = `<option value="" ${!s ? 'selected' : ''}>${esc(lbl.auto || 'Otomatis (judul dikenali)')}</option><option value="skip" ${s === 'skip' ? 'selected' : ''}>${esc(lbl.skip || '— Tidak diimpor —')}</option><option value="tetap" ${tetap ? 'selected' : ''}>Isi tetap…</option>`;
+    let opsi = `<option value="" ${!s ? 'selected' : ''}>${esc(lbl.auto || 'Otomatis (judul dikenali)')}</option><option value="skip" ${s === 'skip' ? 'selected' : ''}>${esc(lbl.skip || '— Tidak diimpor —')}</option>${lbl.tanpaTetap ? '' : `<option value="tetap" ${tetap ? 'selected' : ''}>Isi tetap…</option>`}`;
     let ada = !s || s === 'skip' || tetap;
     if (kolom) {
       opsi += '<optgroup label="Kolom di sheet sumber">' + kolom.map((c) => {
@@ -1927,13 +1932,13 @@ Pages.pengaturan = {
     const sheetSel = I.info ? `<select class="sel" data-act="impSheet" data-i="${i}">${p.sheet && !I.info.sheets.some((x) => x.nama === p.sheet) ? `<option selected>${esc(p.sheet)}</option>` : ''}${I.info.sheets.map((x) => `<option ${x.nama === p.sheet ? 'selected' : ''}>${esc(x.nama)}</option>`).join('')}</select>` : `<input class="inp" data-act="impSheetTx" data-i="${i}" value="${esc(p.sheet)}" placeholder="Nama sheet, mis. JBA">`;
     const buka = I.buka === p.jenis;
     return `<div class="imp-prof ${p.aktif ? 'on' : ''}"><div class="imp-prof-h">
-        <label class="chk"><input type="checkbox" data-act="impAktif" data-i="${i}" ${p.aktif ? 'checked' : ''}><span><b>${p.jenis === 'pmi' ? 'Debitur KUR PMI' : 'Debitur Umum'}</b><small class="muted d-b">${p.jenis === 'pmi' ? 'Kunci Rek Pinjaman • produk otomatis KUR PMI • KUR PMI juga dikenali dari sheet per PT (Mitra KUR PMI)' : 'Kunci Rek Pinjaman (CIF sama + rekening beda tetap diimpor) • sheet campuran? biarkan Produk = Otomatis'}</small></span></label>
-        <div class="imp-prof-f"><label class="fld sm"><span>Sheet sumber</span>${sheetSel}</label><label class="fld sm w-baris"><span>Baris judul</span><input class="inp" type="number" min="1" max="50" data-act="impBaris" data-i="${i}" value="${esc(p.baris)}"></label>
+        <label class="chk"><input type="checkbox" data-act="impAktif" data-i="${i}" ${p.aktif ? 'checked' : ''}><span><b>${p.jenis === 'pmi' ? 'Debitur KUR PMI' : p.jenis === 'nama' ? 'Full Name Debitur Umum' : 'Debitur Umum'}</b><small class="muted d-b">${p.jenis === 'pmi' ? 'Kunci Rek Pinjaman • produk otomatis KUR PMI • KUR PMI juga dikenali dari sheet per PT (Mitra KUR PMI)' : p.jenis === 'nama' ? 'Kunci CIF • nama lengkap dipakai di database & semua menu • CIF tidak ditemukan → nama dari sheet Debitur Umum' : 'Kunci Rek Pinjaman (CIF sama + rekening beda tetap diimpor) • sheet campuran? biarkan Produk = Otomatis'}</small></span></label>
+        <div class="imp-prof-f"><label class="fld sm"><span>${p.jenis === 'nama' ? 'Sheet Full Name' : 'Sheet sumber'}</span>${sheetSel}</label><label class="fld sm w-baris"><span>Baris judul</span><input class="inp" type="number" min="1" max="50" data-act="impBaris" data-i="${i}" value="${esc(p.baris)}"></label>
           <button class="btn btn-secondary btn-sm" data-act="impBuka" data-v="${p.jenis}">${ic('sliders', 15)} Atur kolom${nPeta ? ` <span class="tag">${nPeta}</span>` : ''}</button></div></div>
-      ${buka ? `<div class="imp-peta">${!kolom ? `<p class="muted sm">${ic('info', 13)} Klik <b>Baca spreadsheet</b> di atas agar daftar kolom sumber (huruf & judul) bisa dipilih.</p>` : `<p class="muted sm">${ic('info', 13)} Kolom sumber dibaca dari baris judul ${esc(p.baris)} sheet <b>${esc(p.sheet)}</b>. "Otomatis" = judul dikenali (mis. Nama, CIF, OS, Plafond, No HP).</p>`}
-        <div class="tbl-wrap"><table class="tbl sm imp-tbl"><thead><tr><th>Data di Daftar Debitur</th><th>Ambil dari</th><th>Contoh nilai baris pertama</th></tr></thead><tbody>
+      ${buka ? `<div class="imp-peta">${!kolom ? `<p class="muted sm">${ic('info', 13)} Klik <b>Baca spreadsheet</b> di atas agar daftar kolom sumber (huruf & judul) bisa dipilih.</p>` : `<p class="muted sm">${ic('info', 13)} Kolom sumber dibaca dari baris judul ${esc(p.baris)} sheet <b>${esc(p.sheet)}</b>. "Otomatis" = judul dikenali (${p.jenis === 'nama' ? 'mis. CIF, No CIF, Full Name, Nama Lengkap' : 'mis. Nama, CIF, OS, Plafond, No HP'}).</p>`}
+        <div class="tbl-wrap"><table class="tbl sm imp-tbl"><thead><tr><th>${p.jenis === 'nama' ? 'Data Full Name' : 'Data di Daftar Debitur'}</th><th>Ambil dari</th><th>Contoh nilai baris pertama</th></tr></thead><tbody>
         ${p.jenis === 'pmi' ? `<tr><td><b>Produk</b></td><td><span class="pill pill-grey">KUR PMI (otomatis)</span></td><td></td></tr>` : ''}
-        ${L.map((f) => `<tr><td><b>${esc(f[1])}</b></td><td class="imp-sel" data-i="${i}">${this.pilihKolom(p.kolom[f[0]], kolom, i + '.' + f[0])}</td><td class="muted"><small>${esc(this.contohNilai(p.kolom[f[0]], kolom) || '')}</small></td></tr>`).join('')}
+        ${L.map((f) => `<tr><td><b>${esc(f[1])}</b></td><td class="imp-sel" data-i="${i}">${this.pilihKolom(p.kolom[f[0]], kolom, i + '.' + f[0], undefined, p.jenis === 'nama' ? { tanpaTetap: true } : undefined)}</td><td class="muted"><small>${esc(this.contohNilai(p.kolom[f[0]], kolom) || '')}</small></td></tr>`).join('')}
         </tbody></table></div></div>` : ''}</div>`;
   },
   tab_impor() {
@@ -1952,7 +1957,7 @@ Pages.pengaturan = {
       ${this.kartuTgl()}
       ${r ? `<div class="card pad-l"><h3>${r.dryRun ? 'Hasil pindai' : 'Hasil import'} — ${esc(r.sumber.nama)}</h3><table class="tbl sm"><thead><tr><th>Data</th><th class="num">Di sumber</th><th class="num">Ditambah</th><th class="num">Diperbarui</th><th class="num">Dilewati</th></tr></thead><tbody>
         ${Object.keys(r.laporan).map((k) => `<tr><td><b>${esc(k.replace('_', ' '))}</b></td><td class="num">${U.num(r.laporan[k].sumber)}</td><td class="num pos">${U.num(r.laporan[k].ditambah)}</td><td class="num info">${U.num(r.laporan[k].diperbarui)}</td><td class="num muted">${U.num(r.laporan[k].dilewati)}</td></tr>`).join('')}</tbody></table>
-        ${Object.keys(r.laporan).filter((k) => r.laporan[k].contoh && r.laporan[k].contoh.length).map((k) => { const L = r.laporan[k], nm = {}; (this.FIELD_IMP[k === 'Debitur KUR PMI' ? 'pmi' : 'umum'].concat([['pr', 'Produk'], ['pt', 'PT Penempatan']])).forEach((f) => { nm[f[0]] = nm[f[0]] || f[1]; }); const fs = L.kolom.map((c) => c.f);
+        ${Object.keys(r.laporan).filter((k) => r.laporan[k].contoh && r.laporan[k].contoh.length).map((k) => { const L = r.laporan[k], nm = {}; (this.FIELD_IMP[k === 'Debitur KUR PMI' ? 'pmi' : /^Full Name/.test(k) ? 'nama' : 'umum'].concat([['pr', 'Produk'], ['pt', 'PT Penempatan'], ['asal', 'Nama sebelumnya']])).forEach((f) => { nm[f[0]] = nm[f[0]] || f[1]; }); const fs = L.kolom.map((c) => c.f);
           return `<h4 class="imp-h4">${esc(k)} — contoh hasil pemetaan</h4><div class="tbl-wrap"><table class="tbl sm"><thead><tr>${L.kolom.map((c) => `<th>${esc(nm[c.f] || c.f)}<small class="muted d-b">${esc(c.sumber)}</small></th>`).join('')}</tr></thead><tbody>${L.contoh.map((o) => `<tr>${fs.map((f) => `<td>${esc(o[f] || '')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` +
             (L.multi && L.multi.length ? `<h4 class="imp-h4">${esc(k)} — CIF sama dengan Rek Pinjaman berbeda <span class="tag pos">${U.num(L.nMulti)} CIF • semua rekening diimpor</span></h4><div class="tbl-wrap"><table class="tbl sm"><thead><tr><th>CIF</th><th>Nama Debitur</th><th>Rek Pinjaman</th></tr></thead><tbody>${L.multi.map((m) => `<tr><td class="tnum">${esc(m.cif)}</td><td>${esc(m.nama)}</td><td class="tnum">${m.rek.map(esc).join('<br>')}</td></tr>`).join('')}</tbody></table></div>${L.nMulti > L.multi.length ? `<p class="muted sm">Menampilkan ${L.multi.length} dari ${U.num(L.nMulti)} CIF.</p>` : ''}` : ''); }).join('')}
         ${r.peringatan.length ? `<ul class="warn-l">${r.peringatan.map((p) => `<li>${ic('alertc', 14)} ${esc(p)}</li>`).join('')}</ul>` : ''}</div>` : ''}`;
@@ -1982,8 +1987,9 @@ Pages.pengaturan = {
   async impor(dryRun, el) {
     const d = this.impPayload();
     if (!d.sumber) return U.toast('Isi URL/ID spreadsheet sumber.', 'warn');
-    const aktif = d.profil.filter((p) => p.aktif && p.sheet);
-    if (!aktif.length && !Object.keys(d.sheets).length) return U.toast('Pilih minimal satu jenis data.', 'warn');
+    const aktif = d.profil.filter((p) => p.aktif && p.sheet && p.jenis !== 'nama');     // v1.11: Full Name ikut di setiap bagian
+    const adaNama = d.profil.some((p) => p.jenis === 'nama' && p.aktif && p.sheet);
+    if (!aktif.length && !adaNama && !Object.keys(d.sheets).length) return U.toast('Pilih minimal satu jenis data.', 'warn');
     if (!dryRun && !await U.konfirmasi({ title: 'Jalankan import?', body: 'Data akan ditulis ke spreadsheet database FinSight. Disarankan sudah menjalankan Pindai.', ok: 'Jalankan' })) return;
     this.impState().src = d.sumber;
     el.disabled = true; const l = el.innerHTML; el.innerHTML = '<span class="spin"></span> Memproses…';
@@ -2006,7 +2012,7 @@ Pages.pengaturan = {
     const gabung = { sumber: null, dryRun, laporan: {}, peringatan: [], ms: 0 };
     let pesan = '';
     for (let i = 0; i < aktif.length; i++) {
-      const profil = d.profil.map((p) => Object.assign({}, p, { aktif: p === aktif[i] }));
+      const profil = d.profil.map((p) => Object.assign({}, p, { aktif: p.jenis === 'nama' ? p.aktif : p === aktif[i] }));   // v1.11: Full Name aktif di tiap bagian
       const r = await Api.call('import.run', { sumber: d.sumber, sheets: i === 0 ? d.sheets : {}, profil, dryRun, timpa }, { timeout: 300000 });
       if (!r.success) return Object.assign({}, r, { message: (i ? 'Bagian ' + (i + 1) + ' dari ' + aktif.length + ': ' : '') + r.message });
       gabung.sumber = gabung.sumber || r.data.sumber;

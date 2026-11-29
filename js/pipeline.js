@@ -122,10 +122,18 @@ Pages.pipeline = {
   },
   /** Angka rupiah dari input bertitik (1.500.000.000) → 1500000000. */
   angka(v) { const n = Number(String(v || '').replace(/[^\d]/g, '')); return isFinite(n) ? n : 0; },
+  /** v1.11: pilihan Nama RM / PRM-ARM hanya pengguna berstatus Aktif (server sudah menyaring; daftar Pengguna di browser
+   *  dipakai juga agar perubahan status oleh Super Admin langsung berlaku tanpa menunggu muat ulang). */
+  rmAktif(seg) {
+    const L = (PIPE.data && PIPE.data.opsi && PIPE.data.opsi.rm[seg]) || [];
+    if (!Array.isArray(S.users) || !S.users.length) return L;
+    const st = new Map(S.users.map((u) => [u.npp, u.status]));
+    return L.filter((u) => !st.has(u.npp) || st.get(u.npp) === 'Aktif');
+  },
   form(r) {
     const { esc, ic } = U;
     const seg = r ? r.seg : this.seg(), D = PIPE.data, baru = !r;
-    const opsiRm = D.opsi.rm[seg] || [];
+    const opsiRm = this.rmAktif(seg);
     if (!opsiRm.length) return U.toast(seg === 'SME' ? 'Belum ada pengguna peran RM yang dapat dipilih.' : 'Belum ada pengguna peran PRM / ARM yang dapat dipilih.', 'warn', 6000);
     r = r || { seg, nm: '', bu: '', np: opsiRm.length === 1 ? opsiRm[0].npp : (opsiRm.find((u) => u.npp === S.me.npp) || {}).npp || '', sf: 'Baru', jk: '', fk: '', mk: 0, mm: 0, rc: 0, os: 0, nom: 0, net: 0, sp: '', kw: '', rb: '', per: D.periode,
       w1: '', w2: '', w3: '', w4: '', w5: '', pt: '', pk: '', pp: '' };
@@ -194,7 +202,10 @@ Pages.pipeline = {
     };
   },
   act: {
-    tambah: () => Pages.pipeline.form(null),
+    tambah: async (el) => {                                   // v1.11: daftar RM disegarkan bila sudah > 1 menit (status Aktif terbaru)
+      if (PIPE.data && Date.now() - PIPE.t > 60000 && !PIPE.muat) { if (el) el.disabled = true; await Pages.pipeline.muatData(); if (el && el.isConnected) el.disabled = false; }
+      if (PIPE.data) Pages.pipeline.form(null);
+    },
     edit: (el) => { const r = (PIPE.data.rows || []).find((x) => x.id === el.dataset.id); if (r) Pages.pipeline.form(r); },
     hapus: async (el) => {
       const r = (PIPE.data.rows || []).find((x) => x.id === el.dataset.id);

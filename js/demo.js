@@ -349,9 +349,9 @@ window.DemoAPI = (() => {
     const p = bacaTok(t); if (!p || p.s) return null;
     const aktif = sesiAktif()[p.n];
     if (aktif && p.j !== aktif) { alasanSesi = 'LAIN'; return null; }
-    const u = users.find((x) => x.npp === p.n); if (!u || u.status !== 'Aktif' || u.peran !== p.r) return null; return u;
+    const u = users.find((x) => x.npp === p.n); if (u && u.status !== 'Aktif') { alasanSesi = 'NONAKTIF'; return null; } if (!u || u.peran !== p.r) return null; return u;
   };
-  const gagalSesi = () => (alasanSesi === 'LAIN' ? fail('Akun Anda baru saja masuk di perangkat lain. Sesi di perangkat ini ditutup otomatis.', 'AUTH', { alasan: 'LAIN' }) : fail('Sesi berakhir. Silakan masuk kembali.', 'AUTH'));
+  const gagalSesi = () => (alasanSesi === 'NONAKTIF' ? fail('Status Anda Nonaktif, silahkan Hubungi Administrator !!', 'AUTH', { alasan: 'NONAKTIF' }) : alasanSesi === 'LAIN' ? fail('Akun Anda baru saja masuk di perangkat lain. Sesi di perangkat ini ditutup otomatis.', 'AUTH', { alasan: 'LAIN' }) : fail('Sesi berakhir. Silakan masuk kembali.', 'AUTH'));
   const keamanan = (npp) => { const c = cred()[npp]; if (c && c.blokir) return 'Diblokir'; if (c && c.kunci > Date.now()) return 'Terkunci';
     return !c || !c.pw ? 'Belum aktivasi' : c.ch ? 'Wajib ganti sandi' : sisaHari(c) === 0 ? 'Sandi kedaluwarsa' : !c.t ? 'Belum 2FA' : '2FA aktif'; };
   /** v1.7: salah 5× → 15 menit, 7× → 30 menit, 10× → diblokir (hanya Super Admin yang membuka). */
@@ -405,6 +405,8 @@ window.DemoAPI = (() => {
       if (kunciPesan(c)) return fail(kunciPesan(c), 'LOCKED');
       if (u && !u.peran) return fail('Akun ini tidak memiliki peran yang valid. Hubungi Super Admin.', 'FORBIDDEN');
       const aktif = c && c.pw;
+      // v1.11: akun Nonaktif + sandi benar → pesan jelas (sama dengan server)
+      if (u && u.status !== 'Aktif' && (aktif ? c.pw === d.password : d.password === npp)) return fail('Status Anda Nonaktif, silahkan Hubungi Administrator !!', 'NONAKTIF');
       const cocok = u && u.status === 'Aktif' && (aktif ? c.pw === d.password : d.password === npp);
       if (!cocok) { const ps = u ? gagal(npp) : ''; return fail('NPP atau kata sandi salah.' + ps, 'AUTH_FAIL'); }
       { const all = cred(); if (all[npp] && all[npp].pw && !all[npp].pa) { all[npp].pa = Date.now(); setCred(all); } }     // hitungan salah kembali 0 hanya setelah login penuh
@@ -864,24 +866,32 @@ window.DemoAPI = (() => {
         if (!String(d.sumber || '').trim()) return fail('Tempel URL atau ID spreadsheet sumber.');
         return ok({ nama: 'Rekap Cabang (demo)', id: 'demo', sheets: [
           { nama: 'JBA', baris: 4, kolom: 6, atas: [['Nama Deb', 'No CIF', 'Telp', 'Sisa Pokok', 'Limit', 'Produk'], ['PT Contoh Satu', 'CIF001', '08111111111', '50.000.000', '80.000.000', 'KUR KECIL'], ['CV Contoh Dua', 'CIF002', '08122222222', '40.000.000', '60.000.000', 'BWU'], ['UD Contoh Tiga', 'CIF003', '08133333333', '15.000.000', '25.000.000', 'KUR MIKRO']] },
-          { nama: 'PMI', baris: 3, kolom: 5, atas: [['REKAP KUR PMI'], ['Nama Pekerja', 'Rek Afiliasi', 'PT', 'Tenor', 'Angkatan'], ['Siti Contoh', '0533001122', 'PT Minori SSW', '36', 'Batch 9']] }] });
+          { nama: 'PMI', baris: 3, kolom: 5, atas: [['REKAP KUR PMI'], ['Nama Pekerja', 'Rek Afiliasi', 'PT', 'Tenor', 'Angkatan'], ['Siti Contoh', '0533001122', 'PT Minori SSW', '36', 'Batch 9']] },
+          { nama: 'Full Name', baris: 4, kolom: 2, atas: [['CIF', 'Full Name'], ['CIF001', 'PT CONTOH SATU SEJAHTERA'], ['CIF002', 'CV CONTOH DUA MANDIRI'], ['CIF009', 'UD CONTOH SEMBILAN']] }] });
       }
       case 'import.peta': return ok({ sumber: impSumber, profil: impPeta, sheets: null });
-      case 'import.peta.simpan': impSumber = String(d.sumber || ''); impPeta = (d.profil || []).slice(0, 2); return ok({ profil: impPeta }, 'Pemetaan kolom disimpan.');
+      case 'import.peta.simpan': impSumber = String(d.sumber || ''); impPeta = (d.profil || []).slice(0, 3); return ok({ profil: impPeta }, 'Pemetaan kolom disimpan.');
       case 'import.run': {
-        const prof = (d.profil || []).filter((p) => p.aktif && p.sheet);
-        if (prof.length) { impSumber = String(d.sumber || ''); impPeta = (d.profil || []).slice(0, 2); }
-        const lap = {};
+        const semua = (d.profil || []).filter((p) => p.aktif && p.sheet), prof = semua.filter((p) => p.jenis !== 'nama'), pn = semua.find((p) => p.jenis === 'nama');
+        if (semua.length) { impSumber = String(d.sumber || ''); impPeta = (d.profil || []).slice(0, 3); }
+        const lap = {}, catat = [];
+        // v1.11: Full Name Debitur Umum (kunci CIF) — simulasi: CIF001 & CIF002 cocok, CIF003 tetap nama dari JBA
+        const FN = pn ? { CIF001: 'PT CONTOH SATU SEJAHTERA', CIF002: 'CV CONTOH DUA MANDIRI' } : null;
+        if (pn) {
+          lap['Full Name Debitur Umum'] = { sumber: 3, ditambah: 0, diperbarui: 2, dilewati: 0, contoh: [{ cif: 'CIF001', asal: 'PT Contoh Satu', nm: FN.CIF001 }, { cif: 'CIF002', asal: 'CV Contoh Dua', nm: FN.CIF002 }],
+            kolom: [{ f: 'cif', sumber: 'A · CIF' }, { f: 'asal', sumber: 'database / sumber JBA' }, { f: 'nm', sumber: 'B · Full Name' }] };
+          catat.push('Full Name Debitur Umum: 3 nama lengkap dibaca (kunci CIF). 2 CIF Debitur Umum di sumber memakai Full Name, 1 CIF tidak ditemukan di Full Name → tetap memakai nama dari sheet "JBA". 2 rekening yang sudah ada di database ' + (d.dryRun !== false ? 'akan diganti' : 'diganti') + ' ke Full Name.');
+        }
         if (d.sheets && d.sheets.Debitur && !prof.length) lap.Debitur = { sumber: 120, ditambah: 18, diperbarui: 0, dilewati: 102 };
         prof.forEach((p) => {
           const pm = p.jenis === 'pmi', K = p.kolom || {};
-          const contoh = pm ? [{ nm: 'Siti Contoh', ra: '0533001122', pt: (K.pt || '').indexOf('tetap:') === 0 ? K.pt.slice(6) : 'PT Minori SSW', pr: 'KUR PMI' }] : [{ nm: 'PT Contoh Satu', cif: 'CIF001', wa: '08111111111', bd: '50.000.000', pl: '80.000.000', pr: (K.pr || '').indexOf('tetap:') === 0 ? K.pr.slice(6) : 'KUR KECIL' }, { nm: 'CV Contoh Dua', cif: 'CIF002', wa: '08122222222', bd: '40.000.000', pl: '60.000.000', pr: 'BWU' }];
+          const contoh = pm ? [{ nm: 'Siti Contoh', ra: '0533001122', pt: (K.pt || '').indexOf('tetap:') === 0 ? K.pt.slice(6) : 'PT Minori SSW', pr: 'KUR PMI' }] : [{ nm: FN ? FN.CIF001 : 'PT Contoh Satu', cif: 'CIF001', wa: '08111111111', bd: '50.000.000', pl: '80.000.000', pr: (K.pr || '').indexOf('tetap:') === 0 ? K.pr.slice(6) : 'KUR KECIL' }, { nm: FN ? FN.CIF002 : 'CV Contoh Dua', cif: 'CIF002', wa: '08122222222', bd: '40.000.000', pl: '60.000.000', pr: 'BWU' }];
           const kol = Object.keys(contoh[0]).map((f) => ({ f, sumber: K[f] ? (K[f].indexOf('tetap:') === 0 ? '= ' + K[f].slice(6) : K[f].replace(/^(hdr|kol):/, '')) : (pm && f === 'pr' ? '= KUR PMI' : 'otomatis') }));
           lap[pm ? 'Debitur KUR PMI' : 'Debitur Umum'] = { sumber: pm ? 1 : 3, ditambah: pm ? 1 : 3, diperbarui: 0, dilewati: 0, contoh, kolom: kol,
             multi: pm ? [] : [{ cif: 'CIF001', nama: 'PT Contoh Satu', rek: ['1001234567', '1001234999'] }], nMulti: pm ? 0 : 1 };
         });
         if (d.sheets && d.sheets.Pengguna) lap.Pengguna = { sumber: 4, ditambah: 0, diperbarui: 0, dilewati: 4 };
-        return ok({ sumber: { nama: 'Rekap Cabang (demo)', id: 'demo' }, dryRun: d.dryRun !== false, laporan: lap, peringatan: ['Demo: tidak ada data yang benar-benar ditulis.'] }, d.dryRun !== false ? 'Pindai selesai — belum ada data yang ditulis.' : 'Import selesai (demo).');
+        return ok({ sumber: { nama: 'Rekap Cabang (demo)', id: 'demo' }, dryRun: d.dryRun !== false, laporan: lap, peringatan: catat.concat(['Demo: tidak ada data yang benar-benar ditulis.']) }, d.dryRun !== false ? 'Pindai selesai — belum ada data yang ditulis.' : 'Import selesai (demo).');
       }
       default: return fail('Aksi tidak dikenal: ' + a, 'UNKNOWN');
     }

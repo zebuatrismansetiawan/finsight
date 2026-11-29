@@ -192,7 +192,7 @@ const SEG = (() => {
 // ============================================================================
 //  APLIKASI
 // ============================================================================
-const VERSI_APP = '1.10.0';   // versi frontend (config.js milik Anda tidak perlu diubah)
+const VERSI_APP = '1.11.0';   // versi frontend (config.js milik Anda tidak perlu diubah)
 const App = (() => {
   const { $, $$, esc, ic } = U;
   let halaman = 'dashboard';
@@ -592,6 +592,7 @@ const App = (() => {
     S.syncing = true; updatePill();
     const r = await Api.call('data.debitur', { ver: S.ver, tgl: S.tglPilih || '' });
     S.syncing = false;
+    if (!S.me || !Api.sesi) return r;                         // v1.11: sudah keluar (mis. akun dinonaktifkan) saat data dimuat
     if (r.success && r.data.ds) {
       if (r.data.produk) S.produk = r.data.produk;
       if (S.tglPilih && r.data.ds.tgl !== S.tglPilih) S.tglPilih = '';       // tanggal yang dipilih sudah tidak ada → terbaru
@@ -690,6 +691,7 @@ const App = (() => {
   // ---------- Notifikasi ----------
   let notifItems = [];
   function notifikasi() {
+    if (!S.me || !S.D) return;                                  // v1.11: belum / sudah tidak masuk
     if (!S.D.length) return;
     const T = M.tagih();                                                  // v1.8: sama dengan daftar Penagihan (tanpa KUR PMI)
     const it = [];

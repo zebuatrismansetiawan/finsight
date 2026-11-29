@@ -10,8 +10,10 @@ const Auth = (() => {
 
   function tampil(pesan) {
     document.body.classList.add('is-login');
-    st = { langkah: 'LOGIN', tiket: '', nama: '', npp: st.npp || localStorage.getItem('fs_npp_akhir') || '', pesan: pesan || '', jenis: 'warn', data: null, sibuk: false };
+    const nonaktif = /status anda nonaktif/i.test(pesan || '');                 // v1.11: akun dinonaktifkan Super Admin
+    st = { langkah: 'LOGIN', tiket: '', nama: '', npp: st.npp || localStorage.getItem('fs_npp_akhir') || '', pesan: pesan || '', jenis: nonaktif ? 'err' : 'warn', data: null, sibuk: false };
     render();
+    if (nonaktif) U.toast(pesan, 'err', 8000);
   }
 
   /** Panel kiri berwarna (desain mengikuti contoh, disesuaikan identitas FinSight). Ilustrasi = SVG orisinal. */
@@ -341,6 +343,7 @@ const Auth = (() => {
     if (!r.success) {
       if (r.data && r.data.tiket) st.tiket = r.data.tiket;
       if (r.code === 'QR_EXPIRED') { st.qrSampai = 0; return salah(r.message); }
+      if (r.code === 'NONAKTIF') { U.toast(r.message, 'err', 8000); return salah(r.message); }   // v1.11: "Status Anda Nonaktif, silahkan Hubungi Administrator !!"
       if (r.code === 'AUTH' || r.code === 'QR_USED' || r.code === 'QR_REPLACED' || /kedaluwarsa|sudah dipakai|tidak valid\. Masuk ulang/i.test(r.message)) { tampil(r.message); return; }
       return salah(r.message);
     }
