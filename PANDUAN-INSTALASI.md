@@ -4,6 +4,36 @@ Monitoring Portofolio Kredit & Penagihan — Google Apps Script (backend REST AP
 
 ---
 
+## 🔒 Pembaruan keamanan frontend v1.11.1 (dari v1.11.0)
+
+**Hanya frontend.** Backend Apps Script, Cloudflare Worker, `GATEWAY_SECRET`, `js/config.js`, data, akun, sandi, dan authenticator **tidak berubah**.
+
+**Yang berubah**
+
+| # | Perubahan |
+|---|---|
+| 1 | Token sesi (`fs_sesi`) dan cache dataset debitur (`fs_cache_<NPP>`) kini disimpan di **sessionStorage**, bukan localStorage. Keduanya **hilang otomatis saat tab atau browser ditutup**, jadi data debitur tidak lagi tertinggal di perangkat (mis. PC cabang yang dipakai bersama). |
+| 2 | Saat aplikasi dibuka, sisa `fs_sesi*` dan `fs_cache_*` dari versi lama di localStorage **dihapus otomatis**. |
+| 3 | Bila sesi kosong atau kedaluwarsa, token dan cache dataset dihapus **sebelum** halaman masuk tampil. |
+| 4 | Saat login berhasil, cache dataset milik NPP lain di tab itu dihapus. |
+| 5 | Versi cache service worker naik ke `finsight-v1.11.1` (parameter `?v=` di `index.html` dan `sw.js` ikut naik). |
+
+**Dampak bagi pengguna:** login kini **berlaku per tab**. Membuka FinSight di tab baru, atau membuka lagi setelah browser ditutup, **selalu meminta login ulang** (NPP + sandi + kode authenticator). Karena aturan *1 akun = 1 perangkat*, login di tab kedua dapat menutup sesi di tab pertama. Gunakan **satu tab** untuk FinSight. Fitur lain tidak berubah.
+
+**Langkah pasang (Vercel / GitHub Pages)**
+
+1. Salin berkas yang berubah ke repository: `index.html`, `sw.js`, `js/api.js`, `js/app.js`, `js/auth.js`, `PANDUAN-INSTALASI.md`.
+2. Dari terminal di folder repository:
+   ```bash
+   git add .
+   git commit -m "FinSight v1.11.1 - keamanan: sesi & cache di sessionStorage"
+   git push
+   ```
+3. Tunggu Vercel **Ready** → buka **https://finsightbbjba.vercel.app/sw.js**. Di dalamnya harus tertulis `finsight-v1.11.1`. Buka aplikasi lalu tekan **Ctrl+Shift+R**. (Angka versi di footer tetap **v1.11.0** karena versi aplikasi tidak diubah.)
+4. Uji singkat: login, lalu buka DevTools (F12) → **Application**. Di **Local Storage** tidak boleh ada `fs_sesi` / `fs_cache_*`; keduanya ada di **Session Storage**. Tutup tab lalu buka lagi: aplikasi harus meminta login ulang.
+
+---
+
 ## ⬆️ Upgrade dari v1.10.0 ke v1.11.0 (aplikasi yang sudah berjalan)
 
 Data, akun, kata sandi, authenticator, token Fonnte, logo, URL `/exec`, **Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` Anda tidak berubah.** Tidak ada kolom / sheet baru di database. Fitur lain di luar 2 poin di bawah tidak diubah.
@@ -842,7 +872,7 @@ Sheet `Debitur` gaya lama (1 sheet campuran) tetap bisa dipakai: centang *Debitu
 3. Muncul **kode QR** (berlaku 3 menit, sekali pakai). Di HP: pasang **Microsoft Authenticator** → **+** → **Akun lainnya (Google, Facebook, dll.)** → **Pindai kode QR**. (Google Authenticator/Authy juga bisa.) Bila waktu habis, klik **Buat QR baru**.
 4. Masukkan kode 6 digit → masuk ke dashboard. Setelah ini QR hangus dan tidak dapat ditampilkan lagi.
 
-**Keluar otomatis:** bila 5 menit tidak ada aktivitas (klik, ketik, gulir, gerak mouse), aplikasi menampilkan peringatan 30 detik lalu keluar sendiri. Menutup tab lalu membukanya lagi setelah lebih dari 5 menit juga wajib login ulang. Pemeriksaan data otomatis di latar belakang tidak dihitung sebagai aktivitas.
+**Keluar otomatis:** bila 5 menit tidak ada aktivitas (klik, ketik, gulir, gerak mouse), aplikasi menampilkan peringatan 30 detik lalu keluar sendiri. Sejak v1.11.1 sesi berlaku **per tab**: menutup tab atau browser langsung mengakhiri sesi di perangkat itu, dan token serta data debitur ikut terhapus dari browser. Membuka lagi (atau membuka di tab baru) wajib login ulang. Pemeriksaan data otomatis di latar belakang tidak dihitung sebagai aktivitas.
 
 **Logo aplikasi (Super Admin):** Pengaturan → **Logo Aplikasi** → unggah PNG/JPG/WEBP/SVG → geser **Ukuran logo** → **Simpan logo**. Gambar otomatis diperkecil dan disimpan di sheet Pengaturan (`LOGO_DATA`), lalu tampil di sidebar, bilah atas HP, halaman masuk, ikon tab browser, dan kop laporan Excel/PDF/Cetak semua pengguna. **Logo bawaan** mengembalikan logo FinSight.
 
@@ -870,7 +900,7 @@ Penyaringan dilakukan di **server** sebelum data dikirim ke perangkat, jadi debi
 
 **Ganti NPP:** **✏️ Edit** pengguna → ubah NPP. Sandi & authenticator ikut pindah; pengguna masuk dengan NPP baru.
 
-**1 akun = 1 perangkat:** login yang berhasil di perangkat baru menutup paksa sesi di perangkat lama.
+**1 akun = 1 perangkat:** login yang berhasil di perangkat baru menutup paksa sesi di perangkat lama. Sejak v1.11.1 sesi berlaku per tab, sehingga login di tab kedua juga dapat menutup sesi di tab pertama. Gunakan satu tab.
 
 | Kejadian | Tindakan Super Admin (menu Pengguna → *Reset akses*) |
 |---|---|
@@ -1095,7 +1125,7 @@ Browser memeriksa versi data setiap 30 detik (Pengaturan → `POLLING_DETIK`, 15
 
 **Kecepatan (v1.8):** server menjawab *tidak berubah* tanpa memuat dataset bila versi data di perangkat sudah terbaru; cache server dimampatkan (gzip) dan disiapkan per tanggal oleh pemicu; di perangkat, tanggal yang pernah dibuka tampil seketika dan 2 tanggal sebelumnya diunduh lebih dulu saat luang.
 
-**Kecepatan:** dataset debitur dimuat sekali (±600 KB untuk 3.500 debitur, jauh lebih kecil bila terkompresi) lalu disimpan di browser; berikutnya hanya diunduh ulang bila data berubah. Pindah menu, filter, cari, urut, dan paging dihitung di perangkat (puluhan milidetik). Data lokal dihapus saat pengguna keluar.
+**Kecepatan:** dataset debitur dimuat sekali (±600 KB untuk 3.500 debitur, jauh lebih kecil bila terkompresi) lalu disimpan di browser; berikutnya hanya diunduh ulang bila data berubah. Pindah menu, filter, cari, urut, dan paging dihitung di perangkat (puluhan milidetik). Data lokal dihapus saat pengguna keluar. Sejak v1.11.1, dataset disimpan di sessionStorage sehingga juga terhapus saat tab atau browser ditutup.
 
 ---
 

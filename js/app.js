@@ -203,12 +203,12 @@ const App = (() => {
   function simpanLokal() {
     if (S.tglPilih) return;                    // v1.7: data tanggal lama tidak disimpan (buka ulang = tanggal terbaru)
     try {
-      localStorage.setItem(kunciCache(), JSON.stringify({ t: Date.now(), ver: S.ver, ds: S.ds, snap: S.snap, produk: S.produk, setting: S.setting, tpl: S.tpl, gw: S.gw, me: S.me, akses: S.akses, periodeIni: S.periodeIni, cakupan: S.cakupan || null }));
+      sessionStorage.setItem(kunciCache(), JSON.stringify({ t: Date.now(), ver: S.ver, ds: S.ds, snap: S.snap, produk: S.produk, setting: S.setting, tpl: S.tpl, gw: S.gw, me: S.me, akses: S.akses, periodeIni: S.periodeIni, cakupan: S.cakupan || null }));
     } catch (e) { /* kuota penuh → abaikan */ }
   }
   function muatLokal() {
     try {
-      const c = JSON.parse(localStorage.getItem(kunciCache()) || 'null');
+      const c = JSON.parse(sessionStorage.getItem(kunciCache()) || 'null');
       if (!c || !c.ds || Date.now() - c.t > 7 * 86400e3) return false;
       S.setting = c.setting || {}; S.produk = c.produk || []; S.snap = c.snap || []; S.tpl = c.tpl || []; S.gw = c.gw; S.me = S.me || c.me; if (!S.akses && c.akses) S.akses = c.akses; if (c.cakupan) S.cakupan = c.cakupan;
       S.periodeIni = c.periodeIni || U.isoLokal(new Date()).slice(0, 7);
@@ -218,7 +218,13 @@ const App = (() => {
       return true;
     } catch (e) { return false; }
   }
-  function hapusLokal() { DSC.clear(); Object.keys(localStorage).filter((k) => k.indexOf('fs_cache_') === 0).forEach((k) => localStorage.removeItem(k)); }
+  /** v1.11.1: hapus cache dataset & token sesi (sessionStorage + sisa versi lama di localStorage). */
+  function hapusLokal() { DSC.clear(); Api.bersihkanSesiLokal(); }
+  /** v1.11.1: saat login berhasil, buang cache dataset milik NPP lain. */
+  function hapusCacheLain(npp) {
+    const milik = 'fs_cache_' + (Api.DEMO ? 'demo_' : '') + npp;
+    try { Object.keys(sessionStorage).filter((k) => k.indexOf('fs_cache_') === 0 && k !== milik).forEach((k) => sessionStorage.removeItem(k)); } catch (e) { /* storage diblokir */ }
+  }
 
   // ---------- v1.8: cache dataset per tanggal base data (memori) ----------
   // Ganti tanggal / kembali ke terbaru tampil instan dari cache, lalu divalidasi ulang di belakang layar (versi sama = notModified).
@@ -282,7 +288,7 @@ const App = (() => {
 
   // ---------- Mulai ----------
   async function mulai() {
-    if (!Api.sesi) return Auth.tampil(Idle.pesan());
+    if (!Api.sesi) { hapusLokal(); return Auth.tampil(Idle.pesan()); }   // v1.11.1: tanpa sesi → bersihkan cache dulu
     if (Idle.kedaluwarsa()) return Idle.keluar();
     Idle.reset(); Idle.mulai();
     document.body.classList.remove('is-login');
@@ -1128,7 +1134,7 @@ const App = (() => {
     } else mulai();
   }
 
-  return { init, mulai, render, go, detail, blastKe, param, segarNav, pilihTgl, tglChip, bannerTgl, tglTerbaru, tglAktif, eksporXlsx, eksporPdf, cetak, kosong, muatData, muatLog, simpanLokal, terapkanBoot, hapusLokal, tutupPopover, popover, segPipeline, get halaman() { return halaman; }, logoSvg, logoHtml, brand, simpanBrand, segarBrand, pasangFavicon, aksesKu, boleh, labelPeran, keluarPaksa, aktif: () => Idle.reset(), Sync: () => Sync };
+  return { init, mulai, render, go, detail, blastKe, param, segarNav, pilihTgl, tglChip, bannerTgl, tglTerbaru, tglAktif, eksporXlsx, eksporPdf, cetak, kosong, muatData, muatLog, simpanLokal, terapkanBoot, hapusLokal, hapusCacheLain,tutupPopover, popover, segPipeline, get halaman() { return halaman; }, logoSvg, logoHtml, brand, simpanBrand, segarBrand, pasangFavicon, aksesKu, boleh, labelPeran, keluarPaksa, aktif: () => Idle.reset(), Sync: () => Sync };
 })();
 
 document.addEventListener('DOMContentLoaded', App.init);

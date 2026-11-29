@@ -361,6 +361,7 @@ const Auth = (() => {
       clearInterval(demoTimer); clearInterval(qrTimer);
       st.data = null;                       // QR dibuang dari memori setelah aktif
       Api.simpanSesi(d.token, d.me, Api.expDariToken(d.token));
+      App.hapusCacheLain(d.me.npp);         // v1.11.1: buang cache dataset milik NPP lain
       S.akses = Array.isArray(d.akses) ? d.akses : null;
       App.aktif();
       U.toast('Selamat datang, ' + d.me.nama + '.', 'ok');

@@ -14,9 +14,20 @@ const Api = (() => {
   const BACA = /^(boot|sync\.|data\.|log\.list|template\.list|user\.list|setting\.get|blast\.status|auth\.me)/;
   const KUNCI_SESI = 'fs_sesi' + (DEMO ? '_demo' : '');
 
+  /** v1.11.1 (keamanan NV-2): hapus kunci berawalan tertentu dari sebuah storage. */
+  function hapusAwalan(store, awalan) {
+    try { Object.keys(store).filter((k) => awalan.some((a) => k.indexOf(a) === 0)).forEach((k) => store.removeItem(k)); } catch (e) { /* storage diblokir */ }
+  }
+  const AWALAN_RAHASIA = ['fs_sesi', 'fs_cache_'];
+  /** Hapus token sesi & cache dataset dari sessionStorage dan sisa versi lama di localStorage. */
+  function bersihkanSesiLokal() { hapusAwalan(sessionStorage, AWALAN_RAHASIA); hapusAwalan(localStorage, AWALAN_RAHASIA); }
+
+  // v1.11.1: token & cache dataset kini hanya di sessionStorage (hilang saat tab/browser ditutup).
+  // Sisa dari versi lama di localStorage dihapus setiap aplikasi dibuka.
+  hapusAwalan(localStorage, AWALAN_RAHASIA);
   let sesi = null;
-  try { sesi = JSON.parse(localStorage.getItem(KUNCI_SESI) || 'null'); } catch (e) { sesi = null; }
-  if (sesi && sesi.exp && sesi.exp < Date.now()) sesi = null;
+  try { sesi = JSON.parse(sessionStorage.getItem(KUNCI_SESI) || 'null'); } catch (e) { sesi = null; }
+  if (!sesi || (sesi.exp && sesi.exp < Date.now())) { sesi = null; hapusAwalan(sessionStorage, AWALAN_RAHASIA); }
 
   const inflight = {};
   let epoch = 0, verServer = '';
@@ -24,7 +35,7 @@ const Api = (() => {
 
   function simpanSesi(token, me, exp) {
     sesi = token ? { token, me, exp: exp || Date.now() + 8 * 3600e3 } : null;
-    if (sesi) localStorage.setItem(KUNCI_SESI, JSON.stringify(sesi)); else localStorage.removeItem(KUNCI_SESI);
+    try { if (sesi) sessionStorage.setItem(KUNCI_SESI, JSON.stringify(sesi)); else sessionStorage.removeItem(KUNCI_SESI); } catch (e) { /* storage diblokir */ }
   }
   function expDariToken(t) {
     try { const b = t.split('.')[0].replace(/-/g, '+').replace(/_/g, '/'); return JSON.parse(atob(b + '==='.slice((b.length + 3) % 4))).x; }
@@ -105,7 +116,7 @@ const Api = (() => {
 
   return {
     DEMO, belumDiatur, call, batch: batchCalls,
-    get sesi() { return sesi; }, get verServer() { return verServer; }, simpanSesi, expDariToken,
+    get sesi() { return sesi; }, get verServer() { return verServer; }, simpanSesi, expDariToken, bersihkanSesiLokal,
     /** v1.10: versi backend ≥ v (mis. '1.10.0')? Mode demo selalu true. */
     serverMin: (v) => { if (DEMO) return true; const a = verServer.split('.').map(Number), b = String(v).split('.').map(Number); for (let i = 0; i < 3; i++) { if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0); } return true; },
     onAuth: (f) => pendengar.auth.push(f), onNet: (f) => pendengar.net.push(f)
