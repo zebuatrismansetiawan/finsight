@@ -1,10 +1,73 @@
-# Panduan Instalasi FinSight v1.11.0
+# Panduan Instalasi FinSight v1.12.0
 
-Monitoring Portofolio Kredit & Penagihan — Google Apps Script (backend REST API) + frontend PWA (GitHub Pages / Vercel) + Cloudflare (opsional, disarankan)
+Monitoring Portofolio Kredit & Penagihan — Google Apps Script (backend REST API) + frontend PWA (GitHub Pages / Vercel) + Cloudflare Worker (wajib sejak v1.12) & Turnstile (opsional, disarankan)
 
 ---
 
-## 🔒 Pembaruan keamanan frontend v1.11.1 (dari v1.11.0)
+## 🔐 Upgrade ke v1.12.0 — Keamanan Tahap A (dari v1.11.x)
+
+Data, sheet & kolom, token Fonnte, logo, URL `/exec`, **Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` tidak berubah.** Kata sandi & authenticator pengguna yang sudah aktif tetap berlaku. Yang diubah hanya 6 temuan audit keamanan (NV-1 s.d. NV-6) di bawah; fitur lain tidak diubah.
+
+**Yang berubah di v1.12.0**
+
+| # | Perubahan |
+|---|---|
+| 1 | **Kode aktivasi menggantikan "sandi awal = NPP"** (NV-1). Saat Super Admin **Tambah Pengguna** atau **Reset akses → Reset sandi & 2FA**, aplikasi membuat kode acak format **`XXXXX-XXXXX`** (tanpa huruf O/I dan angka 0/1). Kode **tampil sekali** di jendela khusus, ada tombol *Salin*, **berlaku 24 jam**, dan **hangus begitu dipakai**. Pengguna mengetik kode di kolom kata sandi; huruf besar/kecil, spasi, dan tanda hubung boleh diabaikan. Server hanya menyimpan hash kode, dan kode tidak tercatat di Sheets maupun Audit_Log. **NPP Super Admin awal** diambil dari Script Property **`ADMIN_AWAL_NPP`** — tidak ada lagi NPP bawaan `00001` di `Setup.gs` |
+| 2 | **Gerbang Cloudflare wajib / gagal-tertutup** (NV-3). Selama `GATEWAY_SECRET` kosong, **semua** permintaan ke `/exec` ditolak. Tombol *Matikan gerbang* di aplikasi dihapus. Saat darurat, jalankan `matikanGerbang` dari editor: akses langsung terbuka **sementara 2 jam**, lalu tertutup sendiri. Untuk menutupnya lebih awal, jalankan `tutupGerbangDarurat` |
+| 3 | **Sandi kedaluwarsa (30 hari) pada akun ber-2FA** (NV-4): pengguna memasukkan **kode authenticator dulu** (layar *Verifikasi sebelum ganti sandi*), baru boleh membuat sandi baru, lalu langsung masuk |
+| 4 | **Salah sandi/kode hanya mengunci sementara** (NV-5): 5× → 15 menit, 7× → 30 menit, **10× atau lebih → 60 menit**, dan terbuka otomatis. Tidak ada lagi blokir permanen. Sesi yang sedang aktif **tidak** dicabut oleh percobaan gagal orang lain, dan pesannya sama untuk NPP terdaftar maupun tidak |
+| 5 | **Keluar = token dicabut di server** (NV-2). Tombol **Keluar** biasa kini sama kuatnya dengan *Keluar dari semua perangkat*. Server juga mengakhiri sesi bila **7 menit** tanpa permintaan (batas di browser tetap 5 menit) |
+| 6 | **Jejak akun lama dibersihkan & Hapus pengguna** (NV-6). Saat NPP ditambah ulang, menjadi NPP tujuan *Ganti NPP*, atau masuk lewat *Import Pengguna*, sisa sandi/authenticator/kode/kunci pemilik lama dihapus dan token lamanya ditolak. Tombol baru 🗑️ **Hapus** di Pengguna & Peran |
+
+> ⚠️ **Wajib sebelum deploy backend:** buka editor Apps Script → **⚙️ Setelan Proyek → Properti skrip** → pastikan **`GATEWAY_SECRET`** ada dan isinya sama dengan secret di Cloudflare Worker. Bila kosong, setelah deploy **semua permintaan ditolak**. Untuk keluar dari keadaan itu: jalankan `matikanGerbang` → aktifkan gerbang lewat aplikasi (Bagian 6b-B) → jalankan `tutupGerbangDarurat`.
+
+**A. Backend (Apps Script)** — **6 berkas berubah**: `Kode`, `Auth`, `Data`, `Keamanan`, `Migrasi`, `Setup` (`Akses`, `Analisa`, `Blast`, `Ekspor`, `Pipeline`, `appsscript.json` **tidak berubah**).
+
+1. Kirim kode ke Apps Script — pilih salah satu:
+   - **clasp (repository Git)** — di PowerShell:
+     ```powershell
+     cd "…\finsight-backend\gas"
+     clasp.cmd push
+     ```
+     Pakai `clasp.cmd`, bukan `clasp`, bila PowerShell menampilkan *"running scripts is disabled"*. Bila berhasil muncul `Pushed 12 files`. Folder `test/` tidak ikut terkirim.
+   - **Manual**: ganti **seluruh isi** 6 berkas di atas di editor Apps Script → Simpan (Ctrl+S).
+2. *(Opsional)* Pilih **`setupAppEnvironment`** → **▶ Jalankan**. Langkah ini mengubah blokir lama menjadi kunci 60 menit dan mencatat NPP akun yang belum aktivasi di Log eksekusi. Bila dilewati, langkah yang sama berjalan sendiri lewat pemicu `warmupCache` (±5 menit). Aman diulang.
+3. **Deploy → Kelola deployment → ✏️ Edit → Versi: Versi baru → Deploy.** URL `/exec` tetap sama.
+
+**B. Frontend (Vercel / GitHub Pages)** — berkas berubah: `index.html`, `sw.js`, `js/app.js`, `js/auth.js`, `js/pages.js`, `js/demo.js`, `PANDUAN-INSTALASI.md`.
+
+1. Dari PowerShell di folder repository frontend:
+   ```powershell
+   git add index.html sw.js js/app.js js/auth.js js/pages.js js/demo.js PANDUAN-INSTALASI.md
+   git commit -m "FinSight v1.12.0 - keamanan Tahap A"
+   git push
+   ```
+   Sebutkan berkas satu per satu (bukan `git add .`) agar `js/config.js` dan folder lain tidak ikut ter-commit. Peringatan *"LF will be replaced by CRLF"* aman diabaikan.
+2. Tunggu Vercel **Ready** → buka **https://finsightbbjba.vercel.app/sw.js** harus tertulis `finsight-v1.12.0` → buka aplikasi → **Ctrl+Shift+R** → footer **v1.12.0**.
+
+> Urutan: **backend dulu, baru frontend.** Frontend lama tetap berjalan dengan backend v1.12 selama masa transisi: langkah login sama, kode aktivasi juga tampil di notifikasi, dan tombol lama mendapat pesan yang jelas.
+
+**C. Cloudflare Worker** — **tidak berubah**.
+
+**D. Setelah upgrade (Super Admin)**
+
+| # | Tugas | Di mana |
+|---|---|---|
+| 1 | Beri tahu pengguna | Semua pengguna **keluar satu kali** (sesi lama tidak punya catatan aktivitas baru) dan cukup masuk ulang |
+| 2 | Aktifkan akun yang belum pernah login | Akun yang masih memakai sandi awal = NPP **tidak bisa masuk lagi**. Buka **Pengguna & Peran** (status keamanan *Perlu kode aktivasi* / *Belum aktivasi*) → **Reset akses → Reset sandi & 2FA** → sampaikan kode yang tampil. Daftar NPP-nya juga ada di Log eksekusi `setupAppEnvironment` |
+| 3 | Uji tambah & hapus pengguna | **Tambah Pengguna** (NPP uji) → jendela kode aktivasi tampil → di jendela penyamaran login NPP + kode → diminta **Buat kata sandi** → selesai → hapus pengguna uji dengan 🗑️ **Hapus** |
+| 4 | Cek gerbang | **Pengaturan → Keamanan Sistem** → *Gerbang Cloudflare Worker (wajib)* hijau, tanpa tombol *Matikan gerbang* |
+
+> **Catatan v1.12**
+> - **Kode aktivasi hanya tampil sekali.** Bila hilang atau lewat 24 jam, buat kode baru lewat *Reset akses*. Setelah kode dipakai, kata sandi baru harus dibuat dalam **10 menit**; bila lewat, minta kode baru.
+> - **Pengguna hasil Import** tidak otomatis mendapat kode — buat lewat *Reset akses* (hasil import mengingatkan).
+> - **Akun yang dulu DIBLOKIR** berubah sekali menjadi kunci 60 menit, lalu terbuka sendiri.
+> - **Super Admin lupa sandi / HP hilang**: editor Apps Script → `resetAksesAdminAwal` → kode baru tampil sekali di Log eksekusi.
+> - **Uji otomatis backend** (repository backend, butuh Node.js): `node test/tahap-a.test.js` → harus **146 lulus, 0 gagal** (tanpa jaringan, memakai tiruan Apps Script). Ringkasan teknis ada di `CATATAN-TAHAP-A.md`.
+
+<details>
+<summary><b>Riwayat: pembaruan keamanan frontend v1.11.1 (dari v1.11.0)</b></summary>
+
 
 **Hanya frontend.** Backend Apps Script, Cloudflare Worker, `GATEWAY_SECRET`, `js/config.js`, data, akun, sandi, dan authenticator **tidak berubah**.
 
@@ -32,9 +95,11 @@ Monitoring Portofolio Kredit & Penagihan — Google Apps Script (backend REST AP
 3. Tunggu Vercel **Ready** → buka **https://finsightbbjba.vercel.app/sw.js**. Di dalamnya harus tertulis `finsight-v1.11.1`. Buka aplikasi lalu tekan **Ctrl+Shift+R**. (Angka versi di footer tetap **v1.11.0** karena versi aplikasi tidak diubah.)
 4. Uji singkat: login, lalu buka DevTools (F12) → **Application**. Di **Local Storage** tidak boleh ada `fs_sesi` / `fs_cache_*`; keduanya ada di **Session Storage**. Tutup tab lalu buka lagi: aplikasi harus meminta login ulang.
 
----
+</details>
 
-## ⬆️ Upgrade dari v1.10.0 ke v1.11.0 (aplikasi yang sudah berjalan)
+<details>
+<summary><b>Riwayat: upgrade dari v1.10.0 ke v1.11.0</b></summary>
+
 
 Data, akun, kata sandi, authenticator, token Fonnte, logo, URL `/exec`, **Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` Anda tidak berubah.** Tidak ada kolom / sheet baru di database. Fitur lain di luar 2 poin di bawah tidak diubah.
 
@@ -85,6 +150,8 @@ Data, akun, kata sandi, authenticator, token Fonnte, logo, URL `/exec`, **Cloudf
 > - Bila 1 CIF tercatat lebih dari sekali di sheet Full Name dengan nama berbeda, **nama pertama** yang dipakai (dilaporkan di hasil Pindai).
 > - Pencocokan berlaku untuk semua rekening dengan CIF itu (termasuk debitur dengan beberapa rekening pinjaman). Detail KUR PMI yang diambil dari sheet per PT (Mitra KUR PMI) tetap mengikuti sumber PT.
 > - Status Nonaktif tetap diatur di **Pengguna & Peran → Edit Pengguna → Status**. Mengaktifkan kembali → pengguna dapat masuk seperti biasa.
+
+</details>
 
 <details>
 <summary><b>Riwayat: upgrade dari v1.9.0 ke v1.10.0</b></summary>
@@ -707,7 +774,7 @@ Data, akun, kata sandi, authenticator yang sudah aktif, token Fonnte, logo, dan 
 ## 0. Isi paket & gambaran arsitektur
 
 ```
-HP / Laptop  →  Vercel / GitHub Pages (frontend PWA)  ──fetch JSON──►  [Cloudflare Worker, opsional]  ──►  Google Apps Script (REST API)  ──►  Google Sheets + Drive
+HP / Laptop  →  Vercel / GitHub Pages (frontend PWA)  ──fetch JSON──►  [Cloudflare Worker, wajib]  ──►  Google Apps Script (REST API)  ──►  Google Sheets + Drive
                  index.html, css/, js/                                    batas per IP, rahasia gerbang       Kode.gs, Auth.gs, …                  database & folder
 ```
 
@@ -715,20 +782,20 @@ HP / Laptop  →  Vercel / GitHub Pages (frontend PWA)  ──fetch JSON──�
 |---|---|---|
 | `Kode.gs` | Apps Script | Router API, hak akses per menu & peran (dicek tiap panggilan), audit log |
 | `Akses.gs` *(v1.5)* | Apps Script | Cakupan data per peran (segmen SME/SBP, filter NPP RM, unit, KUR PMI tanpa filter peran *(v1.8)*), No HP debitur, sumber KUR PMI per PT |
-| `Auth.gs` | Apps Script | Login NPP, ganti sandi wajib, 2FA Microsoft Authenticator (TOTP), sesi 1 perangkat, ganti NPP, kebijakan sandi 30 hari & riwayat sandi, penguncian bertingkat, 1 Super Admin, upliner/downliner *(v1.7)* |
+| `Auth.gs` | Apps Script | Login NPP, ganti sandi wajib, 2FA Microsoft Authenticator (TOTP), sesi 1 perangkat, ganti NPP, kebijakan sandi 30 hari & riwayat sandi, penguncian bertingkat (v1.12: sementara 15/30/60 menit), 1 Super Admin, upliner/downliner *(v1.7)*, kode aktivasi, idle server 7 menit, logout mencabut token, hapus pengguna *(v1.12)* |
 | `Data.gs` | Apps Script | Baca Sheets, cache berlapis (terkompresi & per tanggal *(v1.8)*), dataset debitur, snapshot kolektibilitas, pengaturan, peran & Mitra KUR PMI |
 | `Blast.gs` | Apps Script | Template WA, antrean WA blast (Fonnte), log |
 | `Ekspor.gs` | Apps Script | Laporan PDF (tampilan sama dengan aplikasi) ke folder Drive (v1.10: HTML terkompresi, cache PDF 10 menit, salinan Drive diantrekan) |
 | `Migrasi.gs` | Apps Script | Import data dari spreadsheet lain (dry-run, aman diulang, pemetaan kolom per data; v1.11: sumber Full Name Debitur Umum, kunci CIF) |
-| `Setup.gs` | Apps Script | Instalasi otomatis, data contoh, fungsi darurat |
-| `Keamanan.gs` | Apps Script | Gerbang Cloudflare, Turnstile, blokir per IP, masa berlaku sandi awal, pemeriksaan keamanan (`cekKeamanan`, `matikanTurnstile`, `matikanGerbang`) |
+| `Setup.gs` | Apps Script | Instalasi otomatis, data contoh, fungsi darurat (`resetAksesAdminAwal`, `bukaBlokirAkun`, `pindahkanSuperAdmin`) |
+| `Keamanan.gs` | Apps Script | Gerbang Cloudflare (wajib, gagal-tertutup *(v1.12)*), Turnstile, blokir per IP, kode aktivasi sekali pakai *(v1.12)*, pemeriksaan keamanan (`cekKeamanan`, `matikanTurnstile`, `matikanGerbang`, `tutupGerbangDarurat`) |
 | `Analisa.gs` | Apps Script | Perangkat Analisa KUR PMI (format, penanda tangan, data import massal), Format Excel *(v1.7)* & format surat Word (Drive) |
 | `Pipeline.gs` *(v1.7)* | Apps Script | Pipeline SME (RM) & SBP (PRM/ARM): simpan, hak lihat sesuai cakupan & peran (v1.9: RM hanya SME, PRM/ARM hanya SBP), total baki debet RM/PRM/ARM |
-| `worker.js` (+ `wrangler.toml` opsional) | **Cloudflare Workers — bukan Apps Script** | Gerbang API (lihat Bagian 6b). Jangan ditempel ke editor Apps Script |
+| `worker.js` (+ `wrangler.toml` opsional) | **Cloudflare Workers — bukan Apps Script** | Gerbang API, **wajib sejak v1.12** (lihat Bagian 6b). Jangan ditempel ke editor Apps Script |
 | `appsscript.json` | Apps Script | Zona waktu Asia/Jakarta & setelan Web App |
 | `finsight-frontend-v1.11.0.zip` | GitHub Pages / Vercel | Isi folder ini = isi repository (index.html di root). Tidak berisi `js/config.js` — instalasi baru: buat `js/config.js` sesuai langkah 3.2 |
 
-> **Mode demo.** Sebelum backend terpasang, frontend otomatis berjalan dengan data fiktif. Buka `index.html` lewat server lokal atau GitHub Pages lalu login dengan NPP `10001` (Super Admin), `20001` (RM), atau `30001` (Manager). Kata sandi pertama = NPP. Kode authenticator demo ditampilkan di layar.
+> **Mode demo.** Sebelum backend terpasang, frontend otomatis berjalan dengan data fiktif. Buka `index.html` lewat server lokal atau GitHub Pages lalu login dengan NPP `10001` (Super Admin), `20001` (RM), atau `30001` (Manager). Login pertama: ketik kode aktivasi demo **`DEMOK-AKTIF`** di kolom kata sandi. Kode authenticator demo ditampilkan di layar.
 
 ---
 
@@ -740,21 +807,20 @@ Gunakan **akun Google yang akan memiliki data** (sebaiknya akun kerja yang diset
 2. Di **⚙️ Setelan Proyek**: centang **Tampilkan file manifes "appsscript.json"**. Pastikan **Zona waktu = (GMT+07:00) Jakarta**.
 3. Buat 11 berkas skrip (ikon **+** → *Skrip*) dengan nama persis: `Kode`, `Auth`, `Data`, `Blast`, `Ekspor`, `Migrasi`, `Setup`, `Keamanan`, `Analisa`, `Akses`, `Pipeline`. Hapus isi bawaan, lalu tempel isi berkas `.gs` yang sesuai.
 4. Buka `appsscript.json`, ganti seluruh isinya dengan berkas `appsscript.json` dari paket.
-5. Buka `Setup.gs`, **ganti NPP admin awal** dengan NPP Anda (5 digit):
-   ```js
-   const ADMIN_AWAL = { npp: '12345', nama: 'Nama Anda' };
-   ```
+5. **⚙️ Setelan Proyek → Properti skrip → Tambahkan properti skrip**: nama **`ADMIN_AWAL_NPP`**, nilai = NPP Anda (5 digit angka). Opsional: **`ADMIN_AWAL_NAMA`** = nama Anda. Sejak v1.12 NPP admin **tidak lagi ditulis di `Setup.gs`** dan tidak ada NPP bawaan. Bila properti kosong, setup berhenti dengan pesan yang jelas.
 6. Simpan semua (Ctrl+S). Pilih fungsi **`setupAppEnvironment`** di toolbar → **▶ Jalankan** → **Tinjau izin** → pilih akun → **Izinkan**.
 7. Buka **Log eksekusi**. Harus muncul `✅ Setup selesai` beserta tautan spreadsheet. Setup membuat:
    - Folder Drive `📁 FinSight` berisi spreadsheet `🗃️ FinSight — Database` dan folder `📂 Ekspor Laporan`.
    - Sheet: `Debitur`, `Produk`, `Template_WA`, `Log_Blast`, `Pengguna`, `Snapshot_Kol`, `Snapshot_Debitur`, `Pengaturan`, `Audit_Log`, `AppConfig`, `Template_Surat`, `Data_Analisa`, `Kontak_Debitur`, `Pipeline` *(v1.7)*.
    - 3 template WA awal, 8 produk (BCM, SCF, KPP SUPPLY, CCC, BWU, KUR, KPP DEMAND, KUR PMI), akun Super Admin awal, serta 4 pemicu otomatis (lihat bagian 7).
+   - **KODE AKTIVASI SUPER ADMIN** *(v1.12)* tampil **sekali** di Log eksekusi (NPP + kode `XXXXX-XXXXX`, berlaku 24 jam, sekali pakai). **Catat sekarang** — dipakai untuk login pertama (Bagian 4).
    > Setup **aman dijalankan ulang**: tidak menimpa data, sandi, atau rahasia yang sudah ada.
 8. *(Opsional, untuk UAT)* Jalankan **`isiDataContoh`** → 150 debitur fiktif (CIF berawalan `DEMO`, sebagian KUR PMI lengkap dengan PT). Hapus nanti dengan **`hapusDataContoh`**.
 9. **Deploy** → **Deployment baru** → ikon roda gigi → **Aplikasi web**:
    - *Jalankan sebagai*: **Saya**
    - *Siapa yang memiliki akses*: **Siapa saja (Anyone)**
    - Klik **Deploy** → salin **URL yang berakhiran `/exec`**.
+10. **Pasang gerbang Cloudflare (Bagian 6b-B).** Sejak v1.12 gerbang **wajib**: selama `GATEWAY_SECRET` kosong, server menolak semua permintaan (Log setup memberi peringatan ⛔). Pada instalasi baru: jalankan **`matikanGerbang`** dulu (akses langsung dibuka 2 jam agar Anda bisa login & mengaktifkan gerbang), ikuti 6b-B, lalu jalankan **`tutupGerbangDarurat`**. Bila sudah tahu rahasianya, Anda juga bisa langsung menambahkan Properti skrip `GATEWAY_SECRET` (sama dengan secret di Worker).
 
 > **Mengapa "Anyone", bukan "Anyone with Google account"?** Frontend di GitHub Pages memanggil API dengan `fetch()` lintas domain; browser tidak bisa menyertakan sesi Google ke Apps Script sehingga opsi "with Google account" akan selalu gagal. Keamanan dijaga di server: setiap panggilan wajib membawa token sesi hasil login NPP + kata sandi + kode authenticator, dan peran dicek ulang di setiap permintaan.
 
@@ -865,20 +931,22 @@ Sheet `Debitur` gaya lama (1 sheet campuran) tetap bisa dipakai: centang *Debitu
 ## 4. Login pertama & manajemen pengguna
 
 **Super Admin awal:**
-1. Buka situs → NPP = NPP admin di `Setup.gs`, kata sandi = **NPP yang sama** (sandi awal berlaku 72 jam sejak setup; bila lewat, jalankan `resetAksesAdminAwal`).
+1. Buka situs → NPP = NPP di Properti skrip `ADMIN_AWAL_NPP`, kolom kata sandi = **kode aktivasi** dari Log eksekusi setup (format `XXXXX-XXXXX`; huruf besar/kecil & tanda hubung bebas; sekali pakai; berlaku 24 jam). Bila kode hilang / kedaluwarsa, jalankan **`resetAksesAdminAwal`** → kode baru tampil di Log eksekusi.
 2. Wajib **membuat kata sandi baru** (min. 8 karakter, huruf + angka, tidak memuat NPP).
 
-   **Kebijakan sandi (v1.7, semua akun):** berlaku **30 hari** lalu wajib diganti • tidak boleh sama dengan sandi yang **pernah dipakai** • tidak boleh mengandung **NPP login** • salah sandi/kode **5× → dikunci 15 menit**, **7× → 30 menit**, **10× → diblokir** (hanya Super Admin yang dapat membuka). Hitungan salah kembali 0 setelah login berhasil.
+   **Kebijakan sandi (semua akun):** berlaku **30 hari** lalu wajib diganti — akun ber-2FA memasukkan **kode authenticator dulu**, baru membuat sandi baru *(v1.12)* • tidak boleh sama dengan sandi yang **pernah dipakai** • tidak boleh mengandung **NPP login** • salah sandi/kode **5× → dikunci 15 menit**, **7× → 30 menit**, **10× atau lebih → 60 menit** *(v1.12: terbuka otomatis, tanpa blokir permanen; sesi yang sedang aktif tidak dicabut)*. Hitungan salah kembali 0 setelah login berhasil.
 3. Muncul **kode QR** (berlaku 3 menit, sekali pakai). Di HP: pasang **Microsoft Authenticator** → **+** → **Akun lainnya (Google, Facebook, dll.)** → **Pindai kode QR**. (Google Authenticator/Authy juga bisa.) Bila waktu habis, klik **Buat QR baru**.
 4. Masukkan kode 6 digit → masuk ke dashboard. Setelah ini QR hangus dan tidak dapat ditampilkan lagi.
 
-**Keluar otomatis:** bila 5 menit tidak ada aktivitas (klik, ketik, gulir, gerak mouse), aplikasi menampilkan peringatan 30 detik lalu keluar sendiri. Sejak v1.11.1 sesi berlaku **per tab**: menutup tab atau browser langsung mengakhiri sesi di perangkat itu, dan token serta data debitur ikut terhapus dari browser. Membuka lagi (atau membuka di tab baru) wajib login ulang. Pemeriksaan data otomatis di latar belakang tidak dihitung sebagai aktivitas.
+**Keluar otomatis:** bila 5 menit tidak ada aktivitas (klik, ketik, gulir, gerak mouse), aplikasi menampilkan peringatan 30 detik lalu keluar sendiri. Sejak v1.11.1 sesi berlaku **per tab**: menutup tab atau browser langsung mengakhiri sesi di perangkat itu, dan token serta data debitur ikut terhapus dari browser. Membuka lagi (atau membuka di tab baru) wajib login ulang. Pemeriksaan data otomatis di latar belakang tidak dihitung sebagai aktivitas. Sejak v1.12 **server** juga mengakhiri sesi bila **7 menit** tidak ada permintaan sama sekali, dan tombol **Keluar** mencabut token sesi di server (sama dengan *Keluar dari semua perangkat*).
 
 **Logo aplikasi (Super Admin):** Pengaturan → **Logo Aplikasi** → unggah PNG/JPG/WEBP/SVG → geser **Ukuran logo** → **Simpan logo**. Gambar otomatis diperkecil dan disimpan di sheet Pengaturan (`LOGO_DATA`), lalu tampil di sidebar, bilah atas HP, halaman masuk, ikon tab browser, dan kop laporan Excel/PDF/Cetak semua pengguna. **Logo bawaan** mengembalikan logo FinSight.
 
 **Login berikutnya:** NPP + kata sandi → kode 6 digit dari aplikasi authenticator.
 
-**Menambah pengguna:** menu **Pengguna & Peran** → *Tambah Pengguna* (NPP, nama, peran RM/Manager/peran buatan sendiri, **Upliner**). Pengguna baru mengikuti alur yang sama (sandi awal = NPP).
+**Menambah pengguna:** menu **Pengguna & Peran** → *Tambah Pengguna* (NPP, nama, peran RM/Manager/peran buatan sendiri, **Upliner**) → **Simpan**. Jendela **kode aktivasi** tampil **satu kali** *(v1.12)* — tombol **Salin**, berlaku 24 jam; klik di luar jendela tidak menutupnya, tutup dengan **Sudah saya catat**. Sampaikan kode langsung ke pengguna (jangan di grup). Pengguna masuk dengan NPP + kode di kolom kata sandi → membuat sandi → memindai QR.
+
+**Hapus pengguna (v1.12):** ikon 🗑️ di kolom Aksi → konfirmasi. Kata sandi, authenticator, kode aktivasi & semua sesi pengguna itu dicabut; Upliner bawahannya dikosongkan; data debitur & pipeline **tidak** diubah. Super Admin dan akun sendiri tidak dapat dihapus. NPP yang ditambahkan lagi selalu mulai bersih (kode aktivasi baru).
 
 **Super Admin hanya 1 (v1.7):** peran Super Admin tidak dapat diberikan ke pengguna lain (lewat menu maupun import). Untuk memindahkannya, jalankan `pindahkanSuperAdmin('NPP_BARU', 'Manager')` di editor Apps Script.
 
@@ -898,17 +966,17 @@ Sheet `Debitur` gaya lama (1 sheet campuran) tetap bisa dipakai: centang *Debitu
 
 Penyaringan dilakukan di **server** sebelum data dikirim ke perangkat, jadi debitur di luar cakupan tidak pernah sampai ke HP/laptop pengguna tersebut. **Simpan** → pengguna terkait memuat ulang data otomatis.
 
-**Ganti NPP:** **✏️ Edit** pengguna → ubah NPP. Sandi & authenticator ikut pindah; pengguna masuk dengan NPP baru.
+**Ganti NPP:** **✏️ Edit** pengguna → ubah NPP. Sandi & authenticator ikut pindah; pengguna masuk dengan NPP baru. Sisa kredensial/kunci pemilik lama NPP tujuan dibersihkan *(v1.12)*; pengguna yang belum aktivasi tetap memakai kode aktivasi yang sama.
 
 **1 akun = 1 perangkat:** login yang berhasil di perangkat baru menutup paksa sesi di perangkat lama. Sejak v1.11.1 sesi berlaku per tab, sehingga login di tab kedua juga dapat menutup sesi di tab pertama. Gunakan satu tab.
 
 | Kejadian | Tindakan Super Admin (menu Pengguna → *Reset akses*) |
 |---|---|
-| Lupa kata sandi | **Reset sandi & 2FA** → login lagi dengan sandi = NPP |
+| Lupa kata sandi / akun belum aktivasi / kode aktivasi hilang atau kedaluwarsa | **Reset sandi & 2FA** → jendela **kode aktivasi baru** (sekali pakai, 24 jam) → pengguna masuk dengan NPP + kode |
 | Ganti/hilang HP | **Reset 2FA saja** → QR baru (sekali pakai) muncul saat login berikutnya |
-| Salah sandi 5× (dikunci 15 menit), 7× (30 menit), **10× (diblokir)** | **Buka kunci / blokir akun** |
+| Salah sandi 5× (dikunci 15 menit), 7× (30 menit), 10× atau lebih (60 menit) | Terbuka otomatis; untuk membuka lebih awal: **Buka kunci akun** |
 
-**Super Admin sendiri terkunci/lupa sandi:** buka editor Apps Script → jalankan **`resetAksesAdminAwal`** (sandi kembali = NPP & blokir dibuka). Hanya membuka blokir: **`bukaBlokirAkun('NPP')`**.
+**Super Admin sendiri terkunci/lupa sandi:** buka editor Apps Script → jalankan **`resetAksesAdminAwal`** → **kode aktivasi baru** tampil sekali di Log eksekusi (NPP = Super Admin saat ini; NPP lain: `resetAksesAdminAwal('NPP')`). Hanya membuka kunci: **`bukaBlokirAkun()`** atau `bukaBlokirAkun('NPP')`.
 
 ---
 
@@ -934,14 +1002,16 @@ Semua rahasia ada di **Apps Script → ⚙️ Setelan Proyek → Properti skrip*
 |---|---|---|
 | `SESSION_SECRET` | Otomatis saat setup | Kunci tanda tangan token sesi |
 | `CRED_<NPP>` | Otomatis saat pengguna login | Hash + salt kata sandi & rahasia TOTP (bukan sandi asli) |
-| `LOCK_<NPP>`, `REV_<NPP>`, `REVA_<NPP>` | Otomatis | Penguncian akun, pencabutan sesi & alasan (mis. login di perangkat lain) |
+| `LOCK_<NPP>`, `GAGAL_<NPP>`, `REV_<NPP>`, `REVA_<NPP>` | Otomatis | Penguncian sementara & hitungan gagal, pencabutan sesi & alasan (mis. login di perangkat lain) |
 | `FONNTE_TOKEN` | Super Admin lewat menu Gateway WA | Token gateway WA |
 | `TURNSTILE_SECRET` | Super Admin lewat Pengaturan → Keamanan Sistem | Secret key Cloudflare Turnstile |
-| `GATEWAY_SECRET` | Super Admin lewat Pengaturan → Keamanan Sistem (sama dengan secret di Worker) | Rahasia gerbang Cloudflare Worker |
+| `GATEWAY_SECRET` | Super Admin lewat Pengaturan → Keamanan Sistem, atau langsung di Properti skrip (sama dengan secret di Worker) | Rahasia gerbang Cloudflare Worker — **wajib sejak v1.12** (kosong = semua permintaan ditolak) |
+| `GERBANG_DARURAT_SAMPAI` *(v1.12)* | Otomatis oleh `matikanGerbang` | Batas waktu akses langsung darurat (2 jam); dihapus `tutupGerbangDarurat` |
+| `ADMIN_AWAL_NPP`, `ADMIN_AWAL_NAMA` *(v1.12)* | Anda, sebelum setup pertama | NPP & nama Super Admin awal (hanya dipakai bila belum ada Super Admin) |
 | `PMI_SRC_ID`, `PMI_SRC_SHEET` | Super Admin lewat Mitra KUR PMI | ID spreadsheet KUR PMI (hanya dibaca) |
 | `PMI_PT_SRC` *(v1.5)* | Super Admin lewat Mitra KUR PMI → sumber per PT | ID spreadsheet database KUR PMI + sheet, baris judul & pemetaan kolom tiap PT (hanya dibaca) |
 | `PAK_DOC_ID`, `PAK_DOC_HASH`, `PAK_DOC_SYNC` *(v1.5)* | Otomatis saat **Edit di Word** | ID dokumen Google Docs format analisa & penanda sinkron |
-| `AKT_<NPP>` | Otomatis | Awal masa berlaku sandi awal |
+| `AKT_<NPP>` | Otomatis | Kode aktivasi sekali pakai *(v1.12)*: hash + salt + batas berlaku 24 jam (bukan kode yang bisa dibaca) |
 | `FOLDER_SURAT` | Otomatis | Folder Drive `📂 Template Surat` (file format surat Word) |
 | `SPREADSHEET_ID`, `ROOT_FOLDER_ID`, `EXPORTS_FOLDER` | Otomatis saat setup | ID database & folder (dicatat juga di sheet AppConfig) |
 | `VER_*`, `DATA_HASH`, `ANTRIAN_*` | Otomatis | Versi cache & penunjuk antrean |
@@ -953,16 +1023,27 @@ Semua rahasia ada di **Apps Script → ⚙️ Setelan Proyek → Properti skrip*
 
 ---
 
-## 6b. Keamanan & Cloudflare (v1.3)
+## 6b. Keamanan & Cloudflare (v1.3; diperketat v1.12)
+
+### Perbaikan keamanan v1.12 (Tahap A, hasil audit)
+
+| Celah / risiko yang ditemukan | Perbaikan |
+|---|---|
+| **Sandi awal = NPP** dan admin awal bawaan `00001` mudah ditebak | **Kode aktivasi acak** sekali pakai (24 jam, disimpan hash, tampil sekali ke Super Admin); NPP admin awal dari Properti skrip `ADMIN_AWAL_NPP` |
+| **Gerbang gagal-terbuka** — bila `GATEWAY_SECRET` kosong, `/exec` bisa dipanggil langsung tanpa pembatas per IP | **Gagal-tertutup**: tanpa rahasia semua permintaan ditolak; gerbang tidak bisa dimatikan dari aplikasi; darurat hanya dari editor, sementara 2 jam |
+| **Sandi kedaluwarsa bisa diganti tanpa kode authenticator** | Akun ber-2FA wajib lolos kode authenticator sebelum membuat sandi baru |
+| **10× gagal → blokir permanen & sesi dicabut** — siapa pun yang tahu NPP bisa mengunci & mengeluarkan pemilik akun | Hanya kunci sementara 15/30/60 menit; sesi pemilik tidak dicabut; pesan sama untuk NPP terdaftar/tidak |
+| **Logout biasa tidak mencabut token**; sesi hanya dibatasi di browser | Logout apa pun mencabut token; batas idle di server 7 menit |
+| **Sisa kredensial NPP lama** terbawa saat NPP ditambah ulang / diganti / diimpor | Sisa kredensial, kode, kunci & hitungan gagal dibersihkan, token lama ditolak; rute & tombol **Hapus pengguna** |
 
 ### Hasil pemeriksaan keamanan & perbaikan di v1.3
 
 | Celah / risiko yang ditemukan | Perbaikan |
 |---|---|
 | **Formula injection** — teks dari pengguna/impor yang diawali `=`, `+`, `-`, `@` dijalankan Google Sheets sebagai rumus (mis. `=IMPORTXML(…)` dapat mengirim isi sheet ke situs luar) | Semua teks yang ditulis aplikasi ke Sheets (nama pengguna, template WA, nama PT, impor debitur, data Analisa, keterangan gateway, Audit_Log) disimpan sebagai **teks biasa** |
-| **Sandi awal = NPP tanpa batas waktu** — siapa pun yang tahu NPP akun yang belum aktivasi bisa mengaktifkannya lebih dulu | Sandi awal hanya berlaku **72 jam** (dapat diatur) sejak akun dibuat / direset / diimpor |
+| **Sandi awal = NPP tanpa batas waktu** — siapa pun yang tahu NPP akun yang belum aktivasi bisa mengaktifkannya lebih dulu | Sandi awal hanya berlaku **72 jam** (dapat diatur) sejak akun dibuat / direset / diimpor — *v1.12: diganti kode aktivasi sekali pakai 24 jam* |
 | **Tebak sandi dari banyak NPP** — penguncian hanya per NPP | Dengan gerbang Cloudflare: **20× gagal dari 1 IP → IP diblokir 15 menit**, Worker membatasi **12 langkah login/menit per IP**; Turnstile menahan robot |
-| **URL `/exec` bisa dipanggil langsung** oleh skrip siapa pun | Bila gerbang aktif, permintaan tanpa rahasia gerbang **ditolak**; hanya alamat aplikasi Anda yang diterima Worker |
+| **URL `/exec` bisa dipanggil langsung** oleh skrip siapa pun | Bila gerbang aktif, permintaan tanpa rahasia gerbang **ditolak**; hanya alamat aplikasi Anda yang diterima Worker — *v1.12: gerbang wajib (gagal-tertutup)* |
 | **Skrip sisipan (XSS) / clickjacking** | **Content-Security-Policy** (hanya skrip dari aplikasi & Cloudflare, tanpa `eval`), header `X-Frame-Options: DENY`, `nosniff`, HSTS, `Referrer-Policy` (`vercel.json`) |
 | **Database dibagikan terlalu luas** (link publik / seluruh domain) | **Pengaturan → Keamanan Sistem** dan fungsi `cekKeamanan` menandai spreadsheet/folder yang dibagikan publik, jumlah editor, akun tanpa 2FA, sandi awal kedaluwarsa, aktivitas gagal login 24 jam |
 | Kolom `Log_Blast` rekening bisa kehilangan 0 di depan | Kolom rekening `Log_Blast` diformat teks |
@@ -1000,11 +1081,13 @@ Darurat (halaman masuk tidak bisa dipakai, mis. hostname salah): editor Apps Scr
 5. **Pengaturan → Keamanan Sistem**: status menunjukkan *"Aplikasi sudah lewat Worker"*. Tempel rahasia yang sama → **Aktifkan gerbang**. Sejak saat itu URL `/exec` tidak bisa dipakai langsung.
    (Aplikasi menolak mengaktifkan gerbang bila Anda belum lewat Worker — mencegah terkunci sendiri.)
 
+> **v1.12 — gerbang wajib.** Tanpa `GATEWAY_SECRET`, server menolak semua permintaan. Pada instalasi baru, langkah 1–5 dilakukan dalam masa akses darurat: jalankan **`matikanGerbang`** lebih dulu (akses langsung 2 jam), lalu **`tutupGerbangDarurat`** setelah langkah 5. Tombol *Matikan gerbang* di aplikasi sudah dihapus.
+
 Opsional (lewat terminal): `wrangler.toml` di paket sudah memuat pembatas permintaan bawaan Cloudflare (`RL_LOGIN` 12/menit, `RL_API` 240/menit per IP) → `npx wrangler deploy` lalu `npx wrangler secret put GATEWAY_SECRET`. Tanpa wrangler, Worker memakai pembatas sederhana di memori.
 
 Bila memakai **domain sendiri** untuk Worker (bukan `*.workers.dev`), tambahkan domain itu di baris `connect-src` pada tag `Content-Security-Policy` di `index.html`.
 
-Darurat (Worker bermasalah): editor Apps Script → **`matikanGerbang`**, lalu kembalikan `GAS_URL` di `js/config.js` ke URL `/exec`.
+Darurat (Worker bermasalah): editor Apps Script → **`matikanGerbang`**. Sejak v1.12 fungsi ini membuka akses langsung **sementara 2 jam**, lalu tertutup otomatis; `GATEWAY_SECRET` tidak dihapus. Selama itu, kembalikan `GAS_URL` di `js/config.js` ke URL `/exec` dan tambahkan kembali `https://script.google.com https://script.googleusercontent.com` di `connect-src` (CSP) pada `index.html`. Setelah Worker pulih, kembalikan `GAS_URL` ke alamat Worker, lalu jalankan **`tutupGerbangDarurat`**.
 
 ### C. Bila punya domain sendiri (opsional)
 
@@ -1159,12 +1242,12 @@ Browser memeriksa versi data setiap 30 detik (Pengaturan → `POLLING_DETIK`, 15
 | SME per CIF (v1.6) | Debitur BCM dengan 2 Rek Pinjaman (CIF sama) | 1 baris "2 rekening" dengan total; Detail menampilkan kedua rekening |
 | NPP = kunci (v1.6) | Login ARM/PRM 67221 | BWU, KUR, KPP dengan NPP RM 67221 tampil; jumlah = Cek NPP 67221 |
 | Rekonsiliasi (v1.6) | Sinkronisasi & Data → Cek kecocokan data | Baris, Maks Kredit, Baki per produk = pivot database (KPP DEMAND → KPP) |
-| Login | NPP baru, sandi = NPP | Wajib ganti sandi → QR → kode 6 digit |
+| Login (v1.12) | Tambah pengguna → login dengan NPP + kode aktivasi; coba juga sandi = NPP dan kode yang sama untuk kedua kalinya | Kode → buat sandi → QR → kode 6 digit; sandi = NPP ditolak; kode bekas ditolak |
 | QR sekali pakai | Buka QR di 2 jendela, biarkan 3 menit, login ulang setelah aktif | QR lama ditolak; QR kedaluwarsa wajib dibuat ulang; QR tidak tampil lagi setelah aktif |
-| Keluar otomatis | Diamkan aplikasi 5 menit | Peringatan 30 detik → kembali ke halaman masuk |
-| Keamanan (v1.7) | Salah sandi 5×, 7×, 10× | Dikunci 15 menit, 30 menit, lalu **diblokir** (Super Admin → Reset akses → Buka kunci / blokir akun) |
+| Keluar otomatis | Diamkan aplikasi 5 menit | Peringatan 30 detik → kembali ke halaman masuk; (v1.12) token yang 7 menit tidak dipakai ditolak server |
+| Penguncian (v1.12) | Salah sandi 5×, 7×, 10× | Dikunci 15, 30, lalu 60 menit dan terbuka otomatis; sesi yang sedang aktif di perangkat lain tetap berjalan |
 | Riwayat sandi (v1.7) | Ganti sandi dengan sandi yang pernah dipakai / mengandung NPP | Ditolak dengan pesan yang jelas |
-| Masa berlaku sandi (v1.7) | Sandi berumur > 30 hari | Setelah login diminta membuat sandi baru |
+| Masa berlaku sandi (v1.7; v1.12) | Sandi berumur > 30 hari | Akun ber-2FA: layar *Verifikasi sebelum ganti sandi* (kode authenticator) → buat sandi baru → langsung masuk |
 | 1 Super Admin (v1.7) | Edit pengguna lain | Tidak ada pilihan Super Admin; server menolak |
 | Upliner (v1.7) | Isi Upliner RM = NPP BBM, login sebagai BBM | Dashboard, Daftar Debitur, Penagihan & Pipeline = data BBM + seluruh bawahannya |
 | Sinkronkan (v1.7) | Login sebagai RM | Tombol *Sinkronkan Google Sheets* tidak tampil |
@@ -1189,6 +1272,10 @@ Browser memeriksa versi data setiap 30 detik (Pengaturan → `POLLING_DETIK`, 15
 | Akun Nonaktif (v1.11) | Super Admin set Status = Nonaktif → pengguna itu login dengan sandi benar | Notifikasi "Status Anda Nonaktif, silahkan Hubungi Administrator !!"; sandi salah → "NPP atau kata sandi salah" |
 | Pipeline (v1.11) | Pipeline → Tambah Pipeline → Nama RM | Pengguna Nonaktif tidak ada di pilihan |
 | Full Name (v1.11) | Import Data → Full Name Debitur Umum → Pindai → Jalankan import | Debitur dengan CIF cocok tampil dengan nama lengkap di semua menu; CIF tidak cocok tetap nama dari JBA |
+| Kode aktivasi (v1.12) | Tambah Pengguna; lalu Reset akses → Reset sandi & 2FA | Jendela kode `XXXXX-XXXXX` tampil sekali (tidak muncul di Audit_Log / Sheets); kode lama tidak berlaku setelah reset |
+| Hapus pengguna (v1.12) | 🗑️ Hapus pengguna uji | Hilang dari daftar & sheet Pengguna; sesinya ditolak; Super Admin & akun sendiri tanpa tombol hapus |
+| Gerbang wajib (v1.12) | Panggil URL `/exec` langsung; buka Keamanan Sistem | Ditolak; tidak ada tombol *Matikan gerbang* |
+| Logout (v1.12) | Keluar, lalu pakai lagi token lama (mis. tab lain yang masih terbuka) | Ditolak, kembali ke halaman masuk |
 | Daftar Debitur (v1.8) | Daftar Debitur → SME → filter Kol. 1 | 5 kotak: Total Debitur = "Total: N debitur", Total Baki Debet, Lancar, Perhatian, NPL; rapi di HP (2 + 3 kotak) |
 | KUR PMI tanpa filter (v1.8) | Saklar ON, login PRM/ARM 67221 | KUR PMI milik NPP 53221 ikut tampil (dan sebaliknya); produk lain tetap NPP sendiri; saklar OFF → hanya miliknya |
 | Penagihan (v1.8) | Buka menu Penagihan | Tidak ada debitur KUR PMI; filter produk tanpa KUR PMI |
@@ -1229,9 +1316,14 @@ Browser memeriksa versi data setiap 30 detik (Pengaturan → `POLLING_DETIK`, 15
 | Debitur KUR PMI masuk grup "Belum terdaftar" | Nama di `PT_PMI` tidak ada di daftar PT | Tambahkan di Pengaturan → Mitra KUR PMI, atau perbaiki tulisan di sheet |
 | "Akun Anda baru saja masuk di perangkat lain" | Akun dipakai login di perangkat lain | Normal (1 akun = 1 perangkat). Bila bukan Anda, segera ganti sandi / minta Reset akses |
 | Menu tertentu hilang | Menu tidak dicentang untuk peran Anda | Minta Super Admin mengatur di Pengguna & Peran → Peran & Hak Akses Menu |
-| "Sandi awal akun ini sudah kedaluwarsa" | Akun belum aktivasi > 72 jam | Super Admin → Pengguna → **Reset akses**, lalu segera masuk |
+| "Kode aktivasi sudah kedaluwarsa" (v1.12) | Kode lebih dari 24 jam | Super Admin → Pengguna & Peran → **Reset akses → Reset sandi & 2FA** → kode baru |
+| "NPP, kata sandi, atau kode aktivasi salah" untuk akun yang belum pernah login (v1.12) | Sandi awal = NPP tidak berlaku lagi, atau kode salah ketik / sudah dipakai | Minta Super Admin **Reset akses → Reset sandi & 2FA** → masuk dengan kode baru |
+| "Langkah login kedaluwarsa" setelah memasukkan kode aktivasi (v1.12) | Sandi baru tidak dibuat dalam 10 menit; kode sudah hangus | Minta kode baru lewat Reset akses |
+| "Server belum siap: gerbang keamanan belum dikonfigurasi" (v1.12) | `GATEWAY_SECRET` kosong (gerbang gagal-tertutup) | Isi Properti skrip `GATEWAY_SECRET` (sama dengan Worker), atau `matikanGerbang` → aktifkan gerbang lewat aplikasi → `tutupGerbangDarurat` |
+| "Sesi berakhir karena tidak ada aktivitas selama 7 menit" (v1.12) | Tidak ada permintaan ke server selama 7 menit (mis. HP terkunci, tab di latar belakang) | Normal (keamanan). Login ulang |
+| "Demi keamanan, masukkan kode authenticator terlebih dahulu…" (v1.12) | Sandi kedaluwarsa pada akun ber-2FA | Masuk ulang dari halaman login: NPP + sandi → kode authenticator → buat sandi baru |
 | Apps Script tidak bisa disimpan: *SyntaxError: Unexpected token 'export'* (berkas `Worker.gs`) | `worker.js` (kode Cloudflare) ikut ditempel ke Apps Script | Di Apps Script: ⋮ di samping `Worker.gs` → **Hapus** → Ctrl+S. `worker.js` dipasang di Cloudflare (Bagian 6b) |
-| "Akses langsung ke server ditolak" | Gerbang aktif, tetapi `GAS_URL` masih ke `/exec` atau rahasia Worker berbeda | Arahkan `GAS_URL` ke Worker / samakan `GATEWAY_SECRET`; darurat: `matikanGerbang` |
+| "Akses langsung ke server ditolak" | Gerbang aktif, tetapi `GAS_URL` masih ke `/exec` atau rahasia Worker berbeda | Arahkan `GAS_URL` ke Worker / samakan `GATEWAY_SECRET`; darurat: `matikanGerbang` (akses langsung 2 jam, v1.12) |
 | Kotak Turnstile tidak muncul / gagal | Hostname widget tidak cocok | Tambahkan hostname aplikasi di widget Turnstile; darurat: `matikanTurnstile` |
 | GitHub menampilkan ✗ **Workers Builds: finsight-gateway** setiap push (log: *Could not read package.json*) | Worker gerbang tersambung ke repository frontend (Git integration), jadi Cloudflare mencoba mem-build Worker dari folder frontend | Cloudflare → Workers & Pages → `finsight-gateway` → **Settings → Build → Git repository → Disconnect**. Worker tetap berjalan dengan versi terakhir. Jangan menambah `package.json` ke repository frontend |
 | "Terlalu banyak permintaan" (429) | Batas per IP di Worker | Tunggu 1 menit; bila wajar sering terjadi, naikkan batas di `worker.js` |
@@ -1252,7 +1344,7 @@ Browser memeriksa versi data setiap 30 detik (Pengaturan → `POLLING_DETIK`, 15
 | Jumlah debitur / baki di aplikasi beda dengan pivot database (v1.6) | Rek Pinjaman ganda, baris tanpa kunci, rekening KUR pindah ke KUR PMI, atau sheet Debitur belum di-import ulang | Pengaturan → Sinkronisasi & Data → **Cek kecocokan data per produk**; import ulang dari database terbaru |
 | RM / PRM / ARM tidak melihat debiturnya (v1.6) | NPP login ≠ NPP RM pengelola di kolom NPP, filter NPP belum dicentang, atau kolom NPP salah | Akses Data → **Cek NPP**; centang "Hanya debitur dengan NPP RM sendiri"; petakan kolom NPP RM yang benar |
 | Sub menu SCF / KPP SUPPLY kosong (v1.7) | Nilai produk di database berbeda | Diawali `SCF` → SCF; diawali `KPP SUP` → KPP SUPPLY. Cek **Sinkronisasi & Data → Cek kecocokan data per produk** (baris *Tidak ditampilkan*) |
-| "Akun DIBLOKIR" (v1.7) | 10× salah sandi / kode | Super Admin → Pengguna & Peran → Reset akses → **Buka kunci / blokir akun**; Super Admin sendiri: `bukaBlokirAkun('NPP')` di editor |
+| "Akun dikunci sementara…" (v1.12) | 5× / 7× / 10× salah sandi atau kode | Tunggu 15 / 30 / 60 menit (terbuka otomatis) atau Super Admin → Reset akses → **Buka kunci akun**; Super Admin sendiri: `bukaBlokirAkun()` di editor |
 | "Kata sandi ini pernah Anda gunakan" (v1.7) | Sandi baru = salah satu sandi lama | Buat sandi lain yang belum pernah dipakai |
 | Super Admin kedua tidak bisa masuk (v1.7) | Hanya 1 Super Admin yang berlaku | Ubah perannya di Pengguna & Peran, atau pindahkan Super Admin dengan `pindahkanSuperAdmin` |
 | Dashboard BBM / Branch Manager kosong atau masih semua data (v1.7) | Upliner bawahan belum diisi, atau *Data bawahan* tidak dicentang untuk perannya | Isi Upliner di Pengguna & Peran; Akses Data → centang **Data bawahan (downliner)** |
