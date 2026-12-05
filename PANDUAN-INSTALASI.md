@@ -1,10 +1,69 @@
-# Panduan Instalasi FinSight v1.12.0
+# Panduan Instalasi FinSight v1.13.0
 
 Monitoring Portofolio Kredit & Penagihan — Google Apps Script (backend REST API) + frontend PWA (GitHub Pages / Vercel) + Cloudflare Worker (wajib sejak v1.12) & Turnstile (opsional, disarankan)
 
 ---
 
-## 🔐 Upgrade ke v1.12.0 — Keamanan Tahap A (dari v1.11.x)
+## ⬆️ Upgrade ke v1.13.0 (dari v1.12.0)
+
+Data, sheet & kolom, akun, kata sandi, authenticator, token Fonnte, URL `/exec`, **Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` tidak berubah.** Pengguna **tidak** perlu login ulang. Fitur lain di luar 2 poin di bawah tidak diubah.
+
+**Yang berubah di v1.13.0**
+
+| # | Perubahan |
+|---|---|
+| 1 | **Pengguna & Peran → Reset akses → "Reset sandi saja"** (pilihan baru, di bawah *Reset sandi & 2FA*). Pilihan ini untuk pengguna yang **lupa sandi tetapi HP authenticator-nya masih ada**. Super Admin menerima **kode aktivasi** baru (sekali pakai, 24 jam, tampil sekali). **Authenticator tidak direset**, jadi pengguna tidak perlu scan QR ulang. Alur pengguna: **NPP + kode aktivasi → kode dari authenticator yang sudah ada → buat sandi baru → langsung masuk**. Sandi lama tidak berlaku dan tidak boleh dipakai lagi; semua sesi lama diakhiri. Selama menunggu, status keamanan pengguna tampil **Menunggu sandi baru**. Akun yang belum punya authenticator aktif tetap bisa direset dengan pilihan ini, lalu diminta mendaftarkan authenticator setelah membuat sandi |
+| 2 | **Pengaturan → Logo Aplikasi**: Super Admin dapat mengatur **logo aplikasi** dan **logo halaman login** secara terpisah. **Logo aplikasi** (seperti sebelumnya) dipakai di sidebar, bilah atas HP, ikon tab browser, dan kop laporan. **Logo halaman login** (baru) bersifat opsional: unggah gambar lain untuk halaman masuk (mis. logo lengkap dengan nama instansi). Tombol **Pakai logo aplikasi** mengembalikan halaman masuk ke logo aplikasi. Ukuran logo & tampil/sembunyi nama tetap bisa diatur untuk keduanya |
+
+**Struktur database baru**
+
+| Lokasi | Tambahan | Keterangan |
+|---|---|---|
+| Sheet `Pengaturan` | 1 baris baru **`LOGIN_LOGO_DATA`** | Logo khusus halaman login (data gambar PNG/WEBP, maks. ±48.000 karakter = 1 sel). Kosong = memakai logo aplikasi. Baris dibuat otomatis saat logo login pertama kali disimpan (atau saat `setupAppEnvironment` dijalankan). Tidak ada sheet, kolom, atau Properti skrip baru |
+
+Reset sandi saja memakai penyimpanan yang sudah ada (`CRED_<NPP>` & `AKT_<NPP>` di Properti skrip): rahasia authenticator dibiarkan, sandi dipindah ke riwayat.
+
+**A. Backend (Apps Script)** — **3 berkas berubah**: `Kode`, `Auth`, `Data` (berkas lain **tidak berubah**).
+
+1. Di PowerShell:
+   ```powershell
+   cd "…\finsight-backend\gas"
+   clasp.cmd push
+   ```
+   (Atau manual: ganti **seluruh isi** 3 berkas di atas di editor Apps Script → Simpan.)
+2. **Deploy → Kelola deployment → ✏️ Edit → Versi: Versi baru → Deploy.** URL `/exec` tetap sama. Tidak perlu menjalankan `setupAppEnvironment`.
+
+**B. Frontend (Vercel / GitHub Pages)** — berkas berubah: `index.html`, `sw.js`, `js/app.js`, `js/auth.js`, `js/pages.js`, `js/demo.js`, `PANDUAN-INSTALASI.md`.
+
+1. Di PowerShell (folder repository frontend):
+   ```powershell
+   git add index.html sw.js js/app.js js/auth.js js/pages.js js/demo.js PANDUAN-INSTALASI.md
+   git commit -m "FinSight v1.13.0 - reset sandi saja & logo login"
+   git push
+   ```
+2. Tunggu Vercel **Ready** → buka **https://finsightbbjba.vercel.app/sw.js** harus tertulis `finsight-v1.13.0` → buka aplikasi → **Ctrl+Shift+R** → footer **v1.13.0**.
+
+> **Urutan wajib: backend dulu, baru frontend.** Tombol *Reset sandi saja* otomatis **nonaktif** bila server masih versi lama. Server lama tidak mengenal pilihan ini; tanpa pengaman itu, permintaannya akan dianggap reset total.
+
+**C. Cloudflare Worker** — **tidak berubah**.
+
+**D. Setelah upgrade (Super Admin)**
+
+| # | Tugas | Di mana |
+|---|---|---|
+| 1 | Uji reset sandi saja | Pakai akun uji yang sudah ber-2FA: **Pengguna & Peran → Reset akses → Reset sandi saja** → catat kode. Di jendela penyamaran: NPP + kode → masukkan kode authenticator → **Buat kata sandi baru** → masuk |
+| 2 | Atur logo halaman login (opsional) | **Pengaturan → Logo Aplikasi → Logo halaman login → pilih berkas** → periksa pratinjau → **Simpan logo**. Keluar untuk melihat halaman masuk |
+
+> **Catatan v1.13**
+> - **Kapan memakai pilihan reset yang mana?** Lupa sandi & HP masih ada → **Reset sandi saja**. Ganti/hilang HP → **Reset 2FA saja**. Lupa sandi & HP hilang, atau akun belum aktivasi → **Reset sandi & 2FA**.
+> - Kode aktivasi dari *Reset sandi saja* juga sekali pakai & berlaku 24 jam. Bila pengguna tidak bisa memasukkan kode authenticator (HP ternyata hilang), lakukan **Reset sandi & 2FA**.
+> - **Logo halaman login** tidak ikut data awal setiap pengguna (hemat kuota data). Halaman masuk mengambilnya sendiri, dan perangkat menyimpannya untuk tampilan berikutnya.
+> - **Ikon aplikasi yang terpasang di layar utama HP (PWA)** berasal dari berkas `icons/icon-192.png` & `icons/icon-512.png` di repository dan tidak bisa diganti dari menu. Untuk menggantinya, timpa kedua berkas itu (ukuran sama) lalu naikkan versi di `sw.js`.
+> - **Uji otomatis backend** (repository backend): `node test/v113.test.js` → **48 lulus**; `node test/tahap-a.test.js` → **146 lulus**.
+
+<details>
+<summary><b>Riwayat: upgrade ke v1.12.0 — Keamanan Tahap A (dari v1.11.x)</b></summary>
+
 
 Data, sheet & kolom, token Fonnte, logo, URL `/exec`, **Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` tidak berubah.** Kata sandi & authenticator pengguna yang sudah aktif tetap berlaku. Yang diubah hanya 6 temuan audit keamanan (NV-1 s.d. NV-6) di bawah; fitur lain tidak diubah.
 
@@ -64,6 +123,8 @@ Data, sheet & kolom, token Fonnte, logo, URL `/exec`, **Cloudflare Worker, `GATE
 > - **Akun yang dulu DIBLOKIR** berubah sekali menjadi kunci 60 menit, lalu terbuka sendiri.
 > - **Super Admin lupa sandi / HP hilang**: editor Apps Script → `resetAksesAdminAwal` → kode baru tampil sekali di Log eksekusi.
 > - **Uji otomatis backend** (repository backend, butuh Node.js): `node test/tahap-a.test.js` → harus **146 lulus, 0 gagal** (tanpa jaringan, memakai tiruan Apps Script). Ringkasan teknis ada di `CATATAN-TAHAP-A.md`.
+
+</details>
 
 <details>
 <summary><b>Riwayat: pembaruan keamanan frontend v1.11.1 (dari v1.11.0)</b></summary>
@@ -942,6 +1003,8 @@ Sheet `Debitur` gaya lama (1 sheet campuran) tetap bisa dipakai: centang *Debitu
 
 **Logo aplikasi (Super Admin):** Pengaturan → **Logo Aplikasi** → unggah PNG/JPG/WEBP/SVG → geser **Ukuran logo** → **Simpan logo**. Gambar otomatis diperkecil dan disimpan di sheet Pengaturan (`LOGO_DATA`), lalu tampil di sidebar, bilah atas HP, halaman masuk, ikon tab browser, dan kop laporan Excel/PDF/Cetak semua pengguna. **Logo bawaan** mengembalikan logo FinSight.
 
+**Logo halaman login (v1.13, opsional):** di tab yang sama, bagian **Logo halaman login** → pilih berkas → **Simpan logo**. Halaman masuk lalu memakai logo itu (disimpan di baris `LOGIN_LOGO_DATA`), sedangkan bagian lain tetap memakai logo aplikasi. **Pakai logo aplikasi** → **Simpan logo** mengembalikan halaman masuk ke logo aplikasi. Ukuran logo login dan tampil/sembunyi nama & subjudul diatur di bagian yang sama.
+
 **Login berikutnya:** NPP + kata sandi → kode 6 digit dari aplikasi authenticator.
 
 **Menambah pengguna:** menu **Pengguna & Peran** → *Tambah Pengguna* (NPP, nama, peran RM/Manager/peran buatan sendiri, **Upliner**) → **Simpan**. Jendela **kode aktivasi** tampil **satu kali** *(v1.12)* — tombol **Salin**, berlaku 24 jam; klik di luar jendela tidak menutupnya, tutup dengan **Sudah saya catat**. Sampaikan kode langsung ke pengguna (jangan di grup). Pengguna masuk dengan NPP + kode di kolom kata sandi → membuat sandi → memindai QR.
@@ -972,7 +1035,8 @@ Penyaringan dilakukan di **server** sebelum data dikirim ke perangkat, jadi debi
 
 | Kejadian | Tindakan Super Admin (menu Pengguna → *Reset akses*) |
 |---|---|
-| Lupa kata sandi / akun belum aktivasi / kode aktivasi hilang atau kedaluwarsa | **Reset sandi & 2FA** → jendela **kode aktivasi baru** (sekali pakai, 24 jam) → pengguna masuk dengan NPP + kode |
+| Lupa kata sandi, **HP authenticator masih ada** (v1.13) | **Reset sandi saja** → kode aktivasi baru; pengguna masuk dengan NPP + kode → kode authenticator (tetap) → sandi baru |
+| Lupa kata sandi & HP hilang / akun belum aktivasi / kode aktivasi hilang atau kedaluwarsa | **Reset sandi & 2FA** → jendela **kode aktivasi baru** (sekali pakai, 24 jam) → pengguna masuk dengan NPP + kode |
 | Ganti/hilang HP | **Reset 2FA saja** → QR baru (sekali pakai) muncul saat login berikutnya |
 | Salah sandi 5× (dikunci 15 menit), 7× (30 menit), 10× atau lebih (60 menit) | Terbuka otomatis; untuk membuka lebih awal: **Buka kunci akun** |
 
@@ -1276,6 +1340,8 @@ Browser memeriksa versi data setiap 30 detik (Pengaturan → `POLLING_DETIK`, 15
 | Hapus pengguna (v1.12) | 🗑️ Hapus pengguna uji | Hilang dari daftar & sheet Pengguna; sesinya ditolak; Super Admin & akun sendiri tanpa tombol hapus |
 | Gerbang wajib (v1.12) | Panggil URL `/exec` langsung; buka Keamanan Sistem | Ditolak; tidak ada tombol *Matikan gerbang* |
 | Logout (v1.12) | Keluar, lalu pakai lagi token lama (mis. tab lain yang masih terbuka) | Ditolak, kembali ke halaman masuk |
+| Reset sandi saja (v1.13) | Akun ber-2FA → Reset akses → Reset sandi saja → login NPP + kode | Diminta kode authenticator (bukan QR) → buat sandi baru → masuk; sandi lama ditolak; authenticator tetap sama |
+| Logo login (v1.13) | Unggah logo aplikasi & logo halaman login berbeda → Simpan → keluar | Sidebar & laporan memakai logo aplikasi; halaman masuk memakai logo login; *Pakai logo aplikasi* mengembalikannya |
 | Daftar Debitur (v1.8) | Daftar Debitur → SME → filter Kol. 1 | 5 kotak: Total Debitur = "Total: N debitur", Total Baki Debet, Lancar, Perhatian, NPL; rapi di HP (2 + 3 kotak) |
 | KUR PMI tanpa filter (v1.8) | Saklar ON, login PRM/ARM 67221 | KUR PMI milik NPP 53221 ikut tampil (dan sebaliknya); produk lain tetap NPP sendiri; saklar OFF → hanya miliknya |
 | Penagihan (v1.8) | Buka menu Penagihan | Tidak ada debitur KUR PMI; filter produk tanpa KUR PMI |
@@ -1322,6 +1388,9 @@ Browser memeriksa versi data setiap 30 detik (Pengaturan → `POLLING_DETIK`, 15
 | "Server belum siap: gerbang keamanan belum dikonfigurasi" (v1.12) | `GATEWAY_SECRET` kosong (gerbang gagal-tertutup) | Isi Properti skrip `GATEWAY_SECRET` (sama dengan Worker), atau `matikanGerbang` → aktifkan gerbang lewat aplikasi → `tutupGerbangDarurat` |
 | "Sesi berakhir karena tidak ada aktivitas selama 7 menit" (v1.12) | Tidak ada permintaan ke server selama 7 menit (mis. HP terkunci, tab di latar belakang) | Normal (keamanan). Login ulang |
 | "Demi keamanan, masukkan kode authenticator terlebih dahulu…" (v1.12) | Sandi kedaluwarsa pada akun ber-2FA | Masuk ulang dari halaman login: NPP + sandi → kode authenticator → buat sandi baru |
+| Tombol **Reset sandi saja** abu-abu (v1.13) | Backend masih versi lama | Pasang backend v1.13 (clasp push + Deploy versi baru), muat ulang halaman Pengguna & Peran |
+| Setelah *Reset sandi saja*, pengguna tidak punya kode authenticator (HP hilang) (v1.13) | Pilihan ini mempertahankan authenticator lama | Super Admin → Reset akses → **Reset sandi & 2FA** |
+| Halaman masuk masih menampilkan logo lama (v1.13) | Tampilan tersimpan di perangkat | Muat ulang halaman masuk (Ctrl+Shift+R); logo terbaru diambil otomatis dari server |
 | Apps Script tidak bisa disimpan: *SyntaxError: Unexpected token 'export'* (berkas `Worker.gs`) | `worker.js` (kode Cloudflare) ikut ditempel ke Apps Script | Di Apps Script: ⋮ di samping `Worker.gs` → **Hapus** → Ctrl+S. `worker.js` dipasang di Cloudflare (Bagian 6b) |
 | "Akses langsung ke server ditolak" | Gerbang aktif, tetapi `GAS_URL` masih ke `/exec` atau rahasia Worker berbeda | Arahkan `GAS_URL` ke Worker / samakan `GATEWAY_SECRET`; darurat: `matikanGerbang` (akses langsung 2 jam, v1.12) |
 | Kotak Turnstile tidak muncul / gagal | Hostname widget tidak cocok | Tambahkan hostname aplikasi di widget Turnstile; darurat: `matikanTurnstile` |

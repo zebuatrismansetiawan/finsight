@@ -233,7 +233,8 @@ window.DemoAPI = (() => {
   const KET = { NAMA_APLIKASI: 'Nama aplikasi di sidebar & judul', SUBJUDUL: 'Teks kecil di bawah logo', NAMA_INSTITUSI: 'Nama institusi di footer & laporan', NAMA_CABANG: 'Nama unit/cabang (placeholder {cabang} di template WA)', POLLING_DETIK: 'Interval cek pembaruan data di browser (detik, 15–120)', JT_HARI: 'Rentang "jatuh tempo" ke depan (hari)', WA_MODE: 'fonnte = kirim sungguhan, simulasi = uji alur tanpa mengirim (UAT)', WA_KUOTA_HARIAN: 'Batas pesan WA per hari', WA_BATCH: 'Pesan yang diproses per eksekusi pemicu (10–40)', WA_JEDA: 'Jeda acak antarpesan di gateway (detik, format min-maks)', TOTP_ISSUER: 'Nama yang tampil di aplikasi Authenticator', SESI_JAM: 'Lama sesi login (jam, 1–24)', LOGO_DATA: 'Logo aplikasi', LOGO_UKURAN: 'Ukuran logo di sidebar (piksel, 24–80)', LOGO_TEKS: 'Tampilkan nama aplikasi di samping logo (ya/tidak)', LOGIN_TEKS: 'Tampilkan nama & subjudul aplikasi di halaman login (ya/tidak)', LOGIN_LOGO: 'Tinggi logo di halaman login (piksel, 48–160)' };
   const setting = { NAMA_APLIKASI: 'FinSight', SUBJUDUL: 'Business Banking', NAMA_INSTITUSI: '', NAMA_CABANG: 'KC Contoh Jakarta', POLLING_DETIK: '30', JT_HARI: '30', WA_MODE: 'simulasi', WA_KUOTA_HARIAN: '1000', WA_BATCH: '25', WA_JEDA: '3-8', TOTP_ISSUER: 'FinSight Demo', SESI_JAM: '8', LOGO_DATA: '', LOGO_UKURAN: '34', LOGO_TEKS: 'ya', LOGIN_TEKS: 'tidak', LOGIN_LOGO: '96' };
   // Tampilan merek (logo, nama) disimpan di browser ini agar tetap ada setelah halaman dimuat ulang (seperti server sungguhan)
-  const KB = 'fs_demo_brand', KUNCI_BRAND = ['NAMA_APLIKASI', 'SUBJUDUL', 'LOGO_DATA', 'LOGO_UKURAN', 'LOGO_TEKS', 'LOGIN_TEKS', 'LOGIN_LOGO'];
+  setting.LOGIN_LOGO_DATA = '';                                                         // v1.13: logo khusus halaman login
+  const KB = 'fs_demo_brand', KUNCI_BRAND = ['NAMA_APLIKASI', 'SUBJUDUL', 'LOGO_DATA', 'LOGO_UKURAN', 'LOGO_TEKS', 'LOGIN_TEKS', 'LOGIN_LOGO', 'LOGIN_LOGO_DATA'];
   try { const bb = JSON.parse(localStorage.getItem(KB) || '{}'); KUNCI_BRAND.forEach((k) => { if (typeof bb[k] === 'string') setting[k] = bb[k]; }); } catch (e) { /* abaikan */ }
   const simpanBrandDemo = () => { try { const o = {}; KUNCI_BRAND.forEach((k) => { o[k] = setting[k]; }); localStorage.setItem(KB, JSON.stringify(o)); } catch (e) { /* abaikan */ } };
   let token = { ada: false, samar: '' };
@@ -243,6 +244,7 @@ window.DemoAPI = (() => {
   setting.TURNSTILE_SITEKEY = ''; setting.AKTIVASI_JAM = '72';
   KET.PERAN_AKSES = 'Menu yang boleh dibuka tiap peran'; KET.PMI_PT = 'Daftar PT penempatan debitur KUR PMI';
   KET.TURNSTILE_SITEKEY = 'Site key Cloudflare Turnstile (publik)'; KET.AKTIVASI_JAM = 'Tidak dipakai sejak v1.12 — kode aktivasi selalu berlaku 24 jam & sekali pakai';
+  KET.LOGIN_LOGO_DATA = 'Logo khusus halaman login (gambar PNG/JPG/WEBP). Kosong = memakai logo aplikasi';
   const KHUSUS = ['PERAN_AKSES', 'PMI_PT', 'TURNSTILE_SITEKEY', 'AKTIVASI_JAM', 'AKSES_DATA'];
   setting.AKSES_DATA = '';
   let pakDoc = null;
@@ -365,10 +367,11 @@ window.DemoAPI = (() => {
   // v1.12: kode aktivasi sekali pakai (berlaku 24 jam). Akun contoh demo yang belum aktivasi memakai kode demo bersama.
   const KODE_DEMO = 'DEMOK-AKTIF', HURUF_KODE = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const normKode = (k) => String(k || '').toUpperCase().replace(/[\s-]/g, '');
-  const buatKode = (npp) => {
+  const buatKode = (npp, sandiSaja) => {
     const b = crypto.getRandomValues(new Uint8Array(10)), m = Array.from(b).map((x) => HURUF_KODE[x % 32]).join('');
-    const all = cred(), hh = all[npp] && [all[npp].pw].concat(all[npp].hh || []).filter(Boolean);
+    const all = cred(), lama = all[npp] || {}, hh = all[npp] && [all[npp].pw].concat(all[npp].hh || []).filter(Boolean);
     all[npp] = { akt: m, ax: Date.now() + 24 * 36e5 }; if (hh && hh.length) all[npp].hh = hh.slice(0, 24);
+    if (sandiSaja && lama.t) { all[npp].t = lama.t; all[npp].ta = lama.ta; all[npp].ls = lama.ls; }       // v1.13: authenticator tetap
     setCred(all); return { kodeAktivasi: m.slice(0, 5) + '-' + m.slice(5), berlakuSampai: all[npp].ax, berlakuJam: 24 };
   };
   /** 'OK' | 'KEDALUWARSA' | '' (salah / tidak ada) */
@@ -378,7 +381,7 @@ window.DemoAPI = (() => {
     return !(c && c.aktHabis) && normKode(k) === normKode(KODE_DEMO) ? 'OK' : '';
   };
   const keamanan = (npp) => { const c = cred()[npp]; if (c && c.kunci > Date.now()) return 'Terkunci';
-    return !c || !c.pw ? (c && (c.aktHabis || (c.akt && c.ax <= Date.now())) ? 'Perlu kode aktivasi' : 'Belum aktivasi') : c.ch ? 'Wajib ganti sandi' : sisaHari(c) === 0 ? 'Sandi kedaluwarsa' : !c.t ? 'Belum 2FA' : '2FA aktif'; };
+    return !c || !c.pw ? (c && (c.aktHabis || (c.akt && c.ax <= Date.now())) ? 'Perlu kode aktivasi' : c && c.t ? 'Menunggu sandi baru' : 'Belum aktivasi') : c.ch ? 'Wajib ganti sandi' : sisaHari(c) === 0 ? 'Sandi kedaluwarsa' : !c.t ? 'Belum 2FA' : '2FA aktif'; };
   /** v1.12: salah 5× → 15 menit, 7× → 30 menit, ≥ 10× → 60 menit — tanpa blokir permanen & tanpa mencabut sesi. */
   const gagal = (npp) => {
     const all = cred(), c = all[npp] || (all[npp] = {}), n = (c.g = (c.g || 0) + 1);
@@ -445,6 +448,8 @@ window.DemoAPI = (() => {
       { const all = cred(); if (all[npp] && all[npp].pw && !all[npp].pa) { all[npp].pa = Date.now(); setCred(all); } }     // hitungan salah kembali 0 hanya setelah login penuh
       if (!aktif) {                                                     // kode hangus begitu dipakai
         const all = cred(), x = all[npp] || (all[npp] = {}); delete x.akt; delete x.ax; x.aktHabis = 1; setCred(all);
+        if (x.t) return ok({ langkah: 'OTP', tiket: tok({ n: npp, s: 'otp', g: 1, x: Date.now() + 6e5 }), nama: u.nama, gantiSandi: true, aktivasi: true, hari: SANDI_HARI },   // v1.13: reset sandi saja
+          'Kode aktivasi diterima. Masukkan kode dari aplikasi authenticator Anda, lalu buat kata sandi baru.');
         return ok({ langkah: 'GANTI_SANDI', tiket: tok({ n: npp, s: 'pw', x: Date.now() + 6e5 }), nama: u.nama, pertama: true, hari: SANDI_HARI });
       }
       // v1.12: sandi kedaluwarsa / wajib ganti + 2FA aktif → kode authenticator DULU
@@ -469,7 +474,7 @@ window.DemoAPI = (() => {
       return ok({ langkah: 'OTP', tiket: tok({ n: p.n, s: 'otp', x: Date.now() + 6e5 }), nama: u.nama }, 'Kata sandi berhasil diganti.');
     }
     if (a === 'app.brand') return ok({ nama: setting.NAMA_APLIKASI, sub: setting.SUBJUDUL, logo: setting.LOGO_DATA || '', ukuran: +setting.LOGO_UKURAN || 34, teks: setting.LOGO_TEKS !== 'tidak', sver, ts: tsSecret ? setting.TURNSTILE_SITEKEY : '',
-      lt: setting.LOGIN_TEKS === 'ya', lu: Math.max(48, Math.min(160, +setting.LOGIN_LOGO || 96)) });
+      lt: setting.LOGIN_TEKS === 'ya', lu: Math.max(48, Math.min(160, +setting.LOGIN_LOGO || 96)), ll: setting.LOGIN_LOGO_DATA || '' });
     if (a === 'auth.qrBaru' || a === 'auth.verifikasi2fa') {
       const p = bacaTok(d.tiket);
       if (!p || p.s !== '2fa') return fail('Langkah login kedaluwarsa. Silakan masuk ulang dari awal.', 'AUTH');
@@ -490,7 +495,7 @@ window.DemoAPI = (() => {
       if (lingkup === '2fa') { x.t = x.tp; x.ta = Date.now(); delete x.tp; delete x.tq; delete x.tx; }
       x.ls = L; x.g = 0; setCred(c);
       if (lingkup === 'otp' && (p.g || x.ch || sisaHari(x) === 0)) {    // v1.12: 2FA lolos → baru boleh membuat sandi baru
-        return ok({ langkah: 'GANTI_SANDI', tiket: tok({ n: u.npp, s: 'pw', f2: 1, x: Date.now() + 6e5 }), nama: u.nama, pertama: false, kedaluwarsa: !x.ch, hari: SANDI_HARI, f2: true }, 'Kode authenticator benar. Buat kata sandi baru untuk melanjutkan.');
+        return ok({ langkah: 'GANTI_SANDI', tiket: tok({ n: u.npp, s: 'pw', f2: 1, x: Date.now() + 6e5 }), nama: u.nama, pertama: false, kedaluwarsa: !!x.pw && !x.ch, reset: !x.pw, hari: SANDI_HARI, f2: true }, 'Kode authenticator benar. Buat kata sandi baru untuk melanjutkan.');
       }
       return masukSelesai(u, lingkup === '2fa' ? 'Autentikasi dua faktor aktif.' : '');
     }
@@ -738,7 +743,13 @@ window.DemoAPI = (() => {
         return ok(Object.assign({ npp: d.npp }, k), 'Pengguna ditambahkan. Kode aktivasi (sekali pakai, berlaku 24 jam): ' + k.kodeAktivasi + ' — sampaikan langsung kepada pengguna.');
       }
       case 'user.reset': {
-        if (d.mode === 'semua') {                                       // v1.12: kode aktivasi baru (riwayat sandi tetap disimpan)
+        if (!['semua', 'sandi', '2fa', 'buka', undefined].includes(d.mode)) return fail('Jenis reset tidak dikenal.', 'VALIDATION');
+        if (d.mode === 'sandi') {                                       // v1.13: reset sandi saja — authenticator tetap
+          const ada2fa = !!(cred()[d.npp] || {}).t;
+          const k = buatKode(d.npp, true), sa = sesiAktif(); sa[d.npp] = '-'; localStorage.setItem(KS, JSON.stringify(sa));
+          return ok(Object.assign({ npp: d.npp, mode: 'sandi', authenticator: ada2fa }, k), 'Sandi ' + d.npp + ' direset. Kode aktivasi (sekali pakai, berlaku 24 jam): ' + k.kodeAktivasi + ' — masuk dengan NPP + kode ini, ' + (ada2fa ? 'lalu kode authenticator (tetap sama), lalu buat sandi baru.' : 'lalu buat sandi baru & daftarkan authenticator.'));
+        }
+        if (d.mode === 'semua' || d.mode === undefined) {                                       // v1.12: kode aktivasi baru (riwayat sandi tetap disimpan)
           const k = buatKode(d.npp), sa = sesiAktif(); sa[d.npp] = '-'; localStorage.setItem(KS, JSON.stringify(sa));
           return ok(Object.assign({ npp: d.npp }, k), 'Akses ' + d.npp + ' direset. Kode aktivasi (sekali pakai, berlaku 24 jam): ' + k.kodeAktivasi + ' — masuk dengan NPP + kode ini, lalu wajib membuat sandi baru & scan QR baru.');
         }
@@ -763,6 +774,7 @@ window.DemoAPI = (() => {
       case 'setting.get': return ok({ setting, keterangan: KET, rahasia: { FONNTE_TOKEN: token }, sistem: { versi: '1.7.0 (demo)', dataVer: ver, spreadsheetUrl: 'https://docs.google.com/spreadsheets/', folderEkspor: '', pemicu: ['onChangeData', 'prosesAntrian', 'warmupCache', 'snapshotHarian'] } });
       case 'setting.simpan': {
         const inp = d.setting || {};
+        if (inp.LOGIN_LOGO_DATA && (String(inp.LOGIN_LOGO_DATA).length > 48000 || !/^data:image\/(png|jpeg|webp);base64,/.test(inp.LOGIN_LOGO_DATA))) return fail('Logo login tidak valid atau terlalu besar. Gunakan PNG/JPG/WEBP — aplikasi otomatis memperkecilnya.', 'VALIDATION');   // v1.13
         if (inp.LOGO_DATA && (String(inp.LOGO_DATA).length > 48000 || !/^data:image\/(png|jpeg|webp);base64,/.test(inp.LOGO_DATA))) return fail('Logo tidak valid atau terlalu besar. Gunakan PNG/JPG/WEBP — aplikasi otomatis memperkecilnya.', 'VALIDATION');
         if (Object.keys(inp).some((k) => KHUSUS.includes(k))) return fail('Pengaturan ini hanya bisa diubah lewat menunya sendiri.', 'VALIDATION');
         Object.keys(inp).forEach((k) => { if (k in setting && !KHUSUS.includes(k)) setting[k] = String(inp[k]); });

@@ -81,7 +81,8 @@ const Auth = (() => {
 
   /** v1.4: halaman login default hanya logo (lebih besar); nama & subjudul bisa ditampilkan lagi oleh Super Admin. */
   function logoLogin() {
-    const b = App.brand();
+    const b0 = App.brand();
+    const b = Object.assign({}, b0, { logo: b0.ll || b0.logo });      // v1.13: logo khusus halaman login (kosong = logo aplikasi)
     const lu = Math.max(48, Math.min(160, Number(b.lu) || 96));
     return `${App.logoHtml(b, b.logo ? lu : Math.round(lu * 0.75))}${b.lt ? `<div><b>${esc(b.nama)}</b><span>${esc(b.sub)}</span></div>` : ''}`;
   }
@@ -130,7 +131,7 @@ const Auth = (() => {
     const lama = JSON.stringify(App.brand());
     const tsLama = App.brand().ts || '';
     App.simpanBrand({ nama: r.data.nama || 'FinSight', sub: r.data.sub || 'Business Banking', logo: r.data.logo || '', ukuran: Number(r.data.ukuran) || 34, teks: r.data.teks !== false, ts: r.data.ts || '',
-      lt: r.data.lt === true, lu: Number(r.data.lu) || 96 });
+      lt: r.data.lt === true, lu: Number(r.data.lu) || 96, ll: r.data.ll || '' });
     if ((r.data.ts || '') !== tsLama && st.langkah === 'LOGIN') { render(); return; }      // Turnstile baru diaktifkan/dimatikan
     const el = $('#lgLogo');
     if (el && JSON.stringify(App.brand()) !== lama) { el.className = kelasLogo(); el.innerHTML = logoLogin(); pasangLogoRapat(); }
@@ -178,7 +179,7 @@ const Auth = (() => {
   }
 
   function formGanti() {
-    return `${stepper()}<h2>${st.pertama ? 'Buat kata sandi' : st.kedaluwarsa ? 'Kata sandi kedaluwarsa' : 'Ganti kata sandi'}</h2><p class="lg-sub">Halo <b>${esc(st.nama)}</b>, demi keamanan Anda wajib membuat kata sandi baru${st.pertama ? ' sebelum memakai aplikasi' : ''}. Kata sandi berlaku 30 hari dan tidak boleh sama dengan yang pernah dipakai.</p>${pesan()}
+    return `${stepper()}<h2>${st.pertama ? 'Buat kata sandi' : st.reset ? 'Buat kata sandi baru' : st.kedaluwarsa ? 'Kata sandi kedaluwarsa' : 'Ganti kata sandi'}</h2><p class="lg-sub">Halo <b>${esc(st.nama)}</b>, demi keamanan Anda wajib membuat kata sandi baru${st.pertama ? ' sebelum memakai aplikasi' : ''}. Kata sandi berlaku 30 hari dan tidak boleh sama dengan yang pernah dipakai.</p>${pesan()}
       <form id="fGanti" novalidate>
         <input type="text" name="username" value="${esc(st.npp)}" autocomplete="username" hidden>
         <label class="fld"><span>Kata sandi baru</span><div class="inp-ic">${ic('key', 17)}<input id="iBaru" type="password" autocomplete="new-password" placeholder="Minimal 8 karakter, huruf + angka" autofocus required><button type="button" class="eye" data-eye="iBaru" aria-label="Tampilkan sandi">${ic('eye', 17)}</button></div></label>
@@ -355,7 +356,7 @@ const Auth = (() => {
     const d = r.data;
     st.tiket = d.tiket || st.tiket; st.nama = d.nama || st.nama;
     if (d.langkah === 'GANTI_SANDI') {
-      st.langkah = 'GANTI_SANDI'; st.pertama = d.pertama; st.kedaluwarsa = !!d.kedaluwarsa; st.alurPertama = !d.kedaluwarsa && !d.f2; st.gantiSandi = false;
+      st.langkah = 'GANTI_SANDI'; st.pertama = d.pertama; st.kedaluwarsa = !!d.kedaluwarsa; st.reset = !!d.reset; st.alurPertama = !d.kedaluwarsa && !d.f2; st.gantiSandi = false;
       // v1.7: sandi berlaku 30 hari → wajib membuat sandi baru yang belum pernah dipakai
       // v1.12: kode aktivasi diterima (kini hangus); f2 = kode authenticator sudah diverifikasi
       st.pesan = d.pertama ? 'Kode aktivasi diterima dan kini tidak berlaku lagi. Buat kata sandi pribadi Anda dalam 10 menit.' : d.f2 ? 'Kode authenticator benar. Buat kata sandi baru (tidak boleh sama dengan sandi yang pernah dipakai).' : d.kedaluwarsa ? 'Kata sandi Anda sudah berlaku ' + (d.hari || 30) + ' hari. Wajib membuat kata sandi baru (tidak boleh sama dengan sandi yang pernah dipakai).' : 'Admin meminta Anda mengganti kata sandi.';

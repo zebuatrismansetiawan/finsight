@@ -1416,7 +1416,7 @@ Pages.pengguna = {
       ${peranLain.length < 3 ? `<div class="card mk"><div><span>2FA aktif</span><b class="tnum pos">${n((u) => u.keamanan === '2FA aktif')}</b></div><i class="mk-ic" style="--c:#16A34A">${ic('phonem', 17)}</i></div>` : ''}</section>
       <section class="card tbl-card"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>NPP</th><th class="stick-h">Nama</th><th>Peran</th><th>Upliner (atasan)</th><th class="c">Downliner</th><th>Status</th><th>Keamanan</th><th>Login terakhir</th><th class="c">Aksi</th></tr></thead><tbody>
       ${L.map((u) => {
-        const kc = { '2FA aktif': 'pill-pos', 'Terkunci': 'pill-neg', 'Diblokir': 'pill-neg strong', 'Belum aktivasi': 'pill-grey', 'Perlu kode aktivasi': 'pill-warn', 'Wajib ganti sandi': 'pill-warn', 'Belum 2FA': 'pill-warn', 'Sandi kedaluwarsa': 'pill-warn' }[u.keamanan] || 'pill-grey';
+        const kc = { '2FA aktif': 'pill-pos', 'Terkunci': 'pill-neg', 'Diblokir': 'pill-neg strong', 'Belum aktivasi': 'pill-grey', 'Perlu kode aktivasi': 'pill-warn', 'Menunggu sandi baru': 'pill-warn', 'Wajib ganti sandi': 'pill-warn', 'Belum 2FA': 'pill-warn', 'Sandi kedaluwarsa': 'pill-warn' }[u.keamanan] || 'pill-grey';
         return `<tr class="${u.status === 'Aktif' ? '' : 'row-off'}"><td><span class="idtag tnum">${esc(u.npp)}</span></td><td class="stick"><div class="ent"><span class="avatar xs">${esc(U.inisial(u.nama))}</span><div><b>${esc(u.nama)}</b>${u.npp === S.me.npp ? ' <span class="tag">Anda</span>' : ''}<small class="muted">${esc(u.email || '—')}</small></div></div></td>
           <td><span class="tag ${this.warna(u.peran)}">${esc(u.peran ? App.labelPeran(u.peran) : u.ganda ? 'Super Admin ganda (tidak berlaku)' : 'Peran tidak dikenal')}</span></td>
           <td>${u.upliner ? `<span class="up-c"><span class="idtag tnum">${esc(u.upliner)}</span><small>${esc(nama[u.upliner] || 'tidak terdaftar')}</small></span>` : '<span class="muted">—</span>'}</td>
@@ -1453,6 +1453,7 @@ Pages.pengguna = {
   async muat() {
     const r = await Api.call('user.list', {});
     this.ts = Date.now();
+    if (r.v) this.vServer = r.v;                                  // v1.13: versi backend (fitur Reset sandi saja butuh ≥ 1.13)
     if (r.success) { S.users = r.data.users; if (App.halaman === 'pengguna') App.render({ tetap: true }); }
     else U.toast(r.message, 'err');
   },
@@ -1526,7 +1527,7 @@ Pages.pengguna = {
             <code id="kodeAkt" style="font-size:26px;font-weight:800;letter-spacing:3px;padding:10px 16px;border-radius:10px;background:var(--soft2);user-select:all">${esc(d.kodeAktivasi)}</code>
             <button class="btn btn-secondary btn-sm" data-x="salin">${ic('copy', 15)} Salin</button></div>
           <ul class="sandi-aturan"><li>${ic('clock', 13)}<span>Berlaku <b>${esc(d.berlakuJam || 24)} jam</b>${sampai ? ` — sampai <b>${esc(sampai)}</b>` : ''}</span></li>
-            <li>${ic('key', 13)}<span><b>Sekali pakai</b>: pengguna masuk dengan NPP + kode ini di kolom kata sandi, lalu wajib membuat sandi baru & memindai QR authenticator.</span></li>
+            <li>${ic('key', 13)}<span><b>Sekali pakai</b>: ${d.mode === 'sandi' && d.authenticator ? 'pengguna masuk dengan NPP + kode ini di kolom kata sandi, memasukkan kode dari <b>authenticator yang sudah ada</b> (tidak perlu scan QR), lalu membuat sandi baru.' : 'pengguna masuk dengan NPP + kode ini di kolom kata sandi, lalu wajib membuat sandi baru & memindai QR authenticator.'}</span></li>
             <li>${ic('user', 13)}<span>Huruf besar/kecil & tanda hubung boleh diabaikan saat mengetik.</span></li></ul>
           <div class="alert alert-warn sm">${ic('alertc', 15)}<div><b>Kode hanya tampil sekali.</b> Sampaikan langsung ke pengguna (jangan di grup). Bila hilang atau kedaluwarsa, buat kode baru lewat <b>Reset akses → Reset sandi & 2FA</b>.</div></div></div>`,
       footer: `<button class="btn btn-primary" data-x="ok">${ic('check', 16)} Sudah saya catat</button>`
@@ -1589,10 +1590,14 @@ Pages.pengguna = {
     reset: (el) => {
       const { ic, esc } = U;
       const u = S.users.find((x) => x.npp === el.dataset.npp);
+      // v1.13: "Reset sandi saja" hanya bila backend sudah v1.13 (backend lama menganggap jenis tak dikenal = reset total)
+      const v = String(Pages.pengguna.vServer || '').split('.').map(Number);
+      const bisaSandi = Api.DEMO || (v[0] || 0) > 1 || ((v[0] || 0) === 1 && (v[1] || 0) >= 13);
       const m = U.modal({
         title: 'Reset akses ' + u.npp + ' — ' + u.nama, size: 'md',
         body: `<div class="opts">
           <button class="opt" data-m="semua">${ic('key', 20)}<span><b>Reset sandi & 2FA</b><small>Membuat kode aktivasi baru (sekali pakai, 24 jam, tampil sekali); pengguna wajib membuat sandi baru & scan QR baru. Untuk lupa sandi atau akun yang belum aktivasi.</small></span></button>
+          <button class="opt" data-m="sandi" ${bisaSandi ? '' : 'disabled title="Perlu backend v1.13 atau lebih baru"'}>${ic('usercog', 20)}<span><b>Reset sandi saja</b><small>Kode aktivasi baru (sekali pakai, 24 jam, tampil sekali); authenticator TETAP (tidak perlu scan QR ulang). Pengguna masuk dengan NPP + kode → kode authenticator → sandi baru. Untuk lupa sandi bila HP authenticator masih ada.${bisaSandi ? '' : ' (Pasang backend v1.13 dulu.)'}</small></span></button>
           <button class="opt" data-m="2fa">${ic('phonem', 20)}<span><b>Reset 2FA saja</b><small>Sandi tetap; QR authenticator baru muncul saat login. Untuk ganti/hilang HP.</small></span></button>
           <button class="opt" data-m="buka" ${u.keamanan === 'Terkunci' || u.keamanan === 'Diblokir' ? '' : 'disabled'}>${ic('lock', 20)}<span><b>Buka kunci akun</b><small>Salah 5× → dikunci 15 menit, 7× → 30 menit, 10× atau lebih → 60 menit (terbuka otomatis). Buka lebih awal; hitungan salah kembali 0.</small></span></button></div>
           <p class="muted sm">Semua sesi aktif pengguna ini akan diakhiri. Tindakan tercatat di Audit_Log.</p>`
@@ -1600,7 +1605,7 @@ Pages.pengguna = {
       m.el.querySelectorAll('[data-m]').forEach((b) => b.onclick = async () => {
         if (!await U.konfirmasi({ title: 'Konfirmasi reset', body: `Lanjutkan <b>${esc(b.querySelector('b').textContent)}</b> untuk ${esc(u.nama)}?`, ok: 'Ya, reset', bahaya: true })) return;
         const r = await Api.call('user.reset', { npp: u.npp, mode: b.dataset.m });
-        if (r.success && r.data && r.data.kodeAktivasi) { m.close(); Pages.pengguna.muat(); return Pages.pengguna.tampilKode(u, r.data, 'Akses direset'); }   // v1.12
+        if (r.success && r.data && r.data.kodeAktivasi) { m.close(); Pages.pengguna.muat(); return Pages.pengguna.tampilKode(u, r.data, b.dataset.m === 'sandi' ? 'Sandi direset' : 'Akses direset'); }   // v1.12; v1.13: reset sandi saja
         U.toast(r.message, r.success ? 'ok' : 'err', 6000);
         if (r.success) { m.close(); Pages.pengguna.muat(); }
       });
@@ -1775,7 +1780,8 @@ Pages.pengaturan = {
   draf() {
     const st = S.adminSet.setting;
     if (!this.logo) this.logo = { data: st.LOGO_DATA || '', ukuran: Math.max(24, Math.min(80, Number(st.LOGO_UKURAN) || 34)), teks: st.LOGO_TEKS !== 'tidak',
-      lt: st.LOGIN_TEKS === 'ya', lu: Math.max(48, Math.min(160, Number(st.LOGIN_LOGO) || 96)) };     // v1.4: tampilan halaman login
+      lt: st.LOGIN_TEKS === 'ya', lu: Math.max(48, Math.min(160, Number(st.LOGIN_LOGO) || 96)),      // v1.4: tampilan halaman login
+      ll: st.LOGIN_LOGO_DATA || '' };                                                                 // v1.13: logo khusus halaman login
     return this.logo;
   },
   /** Daftar PT penempatan KUR PMI (dikelola Super Admin). Ganti nama → sel PT_PMI di sheet ikut diperbarui. */
@@ -1800,9 +1806,9 @@ Pages.pengaturan = {
     const L = this.draf(), st = S.adminSet.setting;
     const b = { nama: st.NAMA_APLIKASI || 'FinSight', sub: st.SUBJUDUL || 'Business Banking', logo: L.data, ukuran: L.ukuran, teks: L.teks };
     const ubah = L.data !== (st.LOGO_DATA || '') || String(L.ukuran) !== String(st.LOGO_UKURAN || 34) || (L.teks ? 'ya' : 'tidak') !== (st.LOGO_TEKS || 'ya')
-      || (L.lt ? 'ya' : 'tidak') !== (st.LOGIN_TEKS || 'tidak') || String(L.lu) !== String(st.LOGIN_LOGO || 96);
-    const lp = Object.assign({}, b, { lt: L.lt, lu: L.lu });
-    return `<div class="card pad-l"><h3>Logo aplikasi</h3><p class="muted">Logo tampil di sidebar dan halaman masuk untuk semua pengguna. Gunakan PNG/JPG/WEBP/SVG (maks. 5 MB) — gambar otomatis diperkecil & disimpan di sheet Pengaturan.</p>
+      || (L.lt ? 'ya' : 'tidak') !== (st.LOGIN_TEKS || 'tidak') || String(L.lu) !== String(st.LOGIN_LOGO || 96) || L.ll !== (st.LOGIN_LOGO_DATA || '');
+    const lp = Object.assign({}, b, { logo: L.ll || L.data, lt: L.lt, lu: L.lu });                   // v1.13: logo login khusus (kosong = logo aplikasi)
+    return `<div class="card pad-l"><h3>Logo aplikasi</h3><p class="muted">Logo aplikasi tampil di sidebar, bilah atas HP, ikon tab browser, dan kop laporan Excel/PDF/Cetak untuk semua pengguna — juga di halaman masuk bila Anda tidak mengunggah logo khusus halaman login (di bawah). Gunakan PNG/JPG/WEBP/SVG (maks. 5 MB) — gambar otomatis diperkecil & disimpan di sheet Pengaturan.</p>
       <div class="logo-ed">
         <div class="logo-prev"><small class="muted">Pratinjau sidebar</small><div class="brand${b.teks ? '' : ' no-teks'}" id="logoPrev" style="--logo:${b.ukuran}px">${App.logoHtml(b, b.ukuran)}${b.teks ? `<div class="brand-t"><b>${esc(b.nama)}</b><span>${esc(b.sub)}</span></div>` : ''}</div></div>
         <div class="form-g">
@@ -1811,10 +1817,13 @@ Pages.pengaturan = {
           <label class="chk"><input type="checkbox" data-act="logoTeks" ${L.teks ? 'checked' : ''}><span>Tampilkan nama aplikasi (${esc(b.nama)}) di samping logo</span></label>
         </div>
       </div>
-      <div class="logo-sec"><h4>${ic('lock', 15)} Halaman login</h4><p class="muted sm">Default hanya logo — nama aplikasi & subjudul sudah diwakili logo.</p>
+      <div class="logo-sec"><h4>${ic('lock', 15)} Logo halaman login</h4><p class="muted sm">Default hanya logo — nama aplikasi & subjudul sudah diwakili logo. Halaman masuk boleh memakai logo yang berbeda dari logo aplikasi (mis. logo lengkap dengan nama instansi).</p>
       <div class="logo-ed mt">
         <div class="logo-prev"><small class="muted">Pratinjau halaman login</small><div class="logo-login-prev"><div class="lg-logo${L.lt ? '' : ' solo'}" id="logoLoginPrev">${App.logoHtml(lp, lp.logo ? L.lu : Math.round(L.lu * 0.75))}${L.lt ? `<div><b>${esc(b.nama)}</b><span>${esc(b.sub)}</span></div>` : ''}</div></div></div>
         <div class="form-g">
+          <div class="fld"><span>Logo yang dipakai: <b>${L.ll ? 'logo khusus halaman login' : 'sama dengan logo aplikasi'}</b></span>
+            <div class="row-g"><input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" data-act="loginFile" id="loginFile" aria-label="Unggah logo khusus halaman login">${L.ll ? `<button type="button" class="btn btn-secondary btn-sm" data-act="loginPakaiApp">${ic('undo', 14)} Pakai logo aplikasi</button>` : ''}</div>
+            <small class="muted">Opsional. Unggah untuk memakai logo berbeda di halaman masuk; kosongkan dengan <b>Pakai logo aplikasi</b>.</small></div>
           <label class="fld"><span>Ukuran logo login: <b class="tnum" id="loginUkTx">${L.lu} px</b></span><input type="range" min="48" max="160" step="2" value="${L.lu}" data-act="loginUk" id="loginUk"><small class="muted">Tinggi logo di halaman login (48–160 piksel). Disarankan 88–120 px.</small></label>
           <label class="chk"><input type="checkbox" data-act="loginTeks" ${L.lt ? 'checked' : ''}><span>Tampilkan nama aplikasi (${esc(b.nama)}) & subjudul (${esc(b.sub)}) di halaman login</span></label>
         </div>
@@ -2110,11 +2119,19 @@ Pages.pengaturan = {
     },
     logoTeks: (el) => { Pages.pengaturan.draf().teks = el.checked; App.render({ tetap: true }); },
     logoBawaan: (el) => { const L = Pages.pengaturan.draf(); L.data = ''; L.ukuran = 34; L.teks = true; App.render({ tetap: true }); },
+    /** v1.13: logo khusus halaman login */
+    loginFile: async (el) => {
+      const f = el.files && el.files[0];
+      if (!f) return;
+      try { Pages.pengaturan.draf().ll = await Pages.pengaturan.olahLogo(f); App.render({ tetap: true }); }
+      catch (e) { el.value = ''; U.toast(e.message, 'err'); }
+    },
+    loginPakaiApp: () => { Pages.pengaturan.draf().ll = ''; App.render({ tetap: true }); },
     loginTeks: (el) => { Pages.pengaturan.draf().lt = el.checked; App.render({ tetap: true }); },
     loginUk: (el) => {
       const L = Pages.pengaturan.draf(); L.lu = Math.max(48, Math.min(160, +el.value || 96));
       const p = document.getElementById('logoLoginPrev'), t = document.getElementById('loginUkTx');
-      if (p) { const g = p.querySelector('img,svg'); if (g) { const h = L.data ? L.lu : Math.round(L.lu * 0.75); g.style.height = h + 'px'; if (g.tagName.toLowerCase() === 'svg') { g.setAttribute('width', h); g.setAttribute('height', h); } } }
+      if (p) { const g = p.querySelector('img,svg'); if (g) { const h = L.ll || L.data ? L.lu : Math.round(L.lu * 0.75); g.style.height = h + 'px'; if (g.tagName.toLowerCase() === 'svg') { g.setAttribute('width', h); g.setAttribute('height', h); } } }
       if (t) t.textContent = L.lu + ' px';
       clearTimeout(Pages.pengaturan._tLogo);
       Pages.pengaturan._tLogo = setTimeout(() => { if (App.halaman === 'pengaturan') App.render({ tetap: true }); }, 500);
@@ -2122,7 +2139,10 @@ Pages.pengaturan = {
     logoSimpan: async (el) => {
       const L = Pages.pengaturan.draf();
       el.disabled = true; const lbl = el.innerHTML; el.innerHTML = '<span class="spin"></span> Menyimpan…';
-      const r = await Api.call('setting.simpan', { setting: { LOGO_DATA: L.data, LOGO_UKURAN: String(L.ukuran), LOGO_TEKS: L.teks ? 'ya' : 'tidak', LOGIN_TEKS: L.lt ? 'ya' : 'tidak', LOGIN_LOGO: String(L.lu) } });
+      const st0 = S.adminSet.setting;
+      const isi = { LOGO_DATA: L.data, LOGO_UKURAN: String(L.ukuran), LOGO_TEKS: L.teks ? 'ya' : 'tidak', LOGIN_TEKS: L.lt ? 'ya' : 'tidak', LOGIN_LOGO: String(L.lu) };
+      if (L.ll !== (st0.LOGIN_LOGO_DATA || '')) isi.LOGIN_LOGO_DATA = L.ll;                     // v1.13: hanya dikirim bila berubah (aman untuk backend lama)
+      const r = await Api.call('setting.simpan', { setting: isi });
       el.disabled = false; el.innerHTML = lbl;
       if (!r.success) return U.toast(r.message, 'err');
       S.adminSet.setting = r.data.setting; S.setting = Object.assign(S.setting, r.data.setting);
