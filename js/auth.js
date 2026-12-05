@@ -1,6 +1,8 @@
 /* ==========================================================================
    FinSight — auth.js : alur login NPP 5 digit + ganti sandi wajib +
    pendaftaran Microsoft Authenticator (QR TOTP) + kode OTP 6 digit.
+   v1.12: login pertama memakai KODE AKTIVASI sekali pakai dari Super Admin
+   (bukan lagi sandi = NPP); sandi kedaluwarsa → kode authenticator dulu.
    ========================================================================== */
 'use strict';
 
@@ -149,15 +151,15 @@ const Auth = (() => {
     return `<div class="lg-head"><h2>Selamat Datang</h2><p class="lg-sub">Silakan masuk ke akun Anda</p></div>${pesan()}
       <form id="fLogin" autocomplete="on" novalidate>
         <label class="lg-fld"><span class="sr">NPP</span>${ic('user', 18)}<input id="iNpp" name="username" inputmode="numeric" pattern="\\d{5}" maxlength="5" placeholder="NPP (5 digit angka)" value="${esc(st.npp)}" autocomplete="username" required ${st.npp ? '' : 'autofocus'}></label>
-        <label class="lg-fld"><span class="sr">Kata sandi</span>${ic('lock', 18)}<input id="iPw" name="password" type="password" placeholder="Kata sandi" autocomplete="current-password" required ${st.npp ? 'autofocus' : ''}><button type="button" class="eye" data-eye="iPw" aria-label="Tampilkan sandi">${ic('eye', 18)}</button></label>
+        <label class="lg-fld"><span class="sr">Kata sandi atau kode aktivasi</span>${ic('lock', 18)}<input id="iPw" name="password" type="password" placeholder="Kata sandi / kode aktivasi" autocomplete="current-password" required ${st.npp ? 'autofocus' : ''}><button type="button" class="eye" data-eye="iPw" aria-label="Tampilkan sandi">${ic('eye', 18)}</button></label>
         <div class="lg-row"><button type="button" class="btn-link sm" data-a="lupa">Lupa kata sandi?</button></div>
         ${App.brand().ts ? `<div class="lg-ts"><div id="tsBox" aria-label="Verifikasi keamanan Cloudflare"></div><small class="muted">${ic('shield', 12)} Dilindungi Cloudflare Turnstile</small></div>` : ''}
         <button class="btn btn-primary btn-block lg-btn" type="submit">${st.sibuk ? '<span class="spin"></span> Memeriksa…' : 'Masuk'}</button>
       </form>
       <div class="lg-or"><span>Keamanan berlapis</span></div>
       <div class="lg-badges"><span>${ic('lock', 17)} Sandi pribadi</span><span>${ic('shield', 17)} Authenticator</span></div>
-      <p class="lg-note">Login pertama? Kata sandi awal = <b>NPP Anda</b>.</p>
-      ${Api.DEMO ? `<div class="lg-demo"><b>Mode demo</b> — akun: <code>10001</code> Super Admin, <code>20001</code> RM, <code>30001</code> Manager. Sandi pertama = NPP.</div>` : ''}`;
+      <p class="lg-note">Login pertama / setelah direset? Ketik <b>kode aktivasi</b> dari Super Admin di kolom kata sandi (sekali pakai, berlaku 24 jam).</p>
+      ${Api.DEMO ? `<div class="lg-demo"><b>Mode demo</b> — akun: <code>10001</code> Super Admin, <code>20001</code> RM, <code>30001</code> Manager. Kode aktivasi demo: <code>DEMOK-AKTIF</code>.</div>` : ''}`;
   }
 
   function aturanSandi(v, npp) {
@@ -176,7 +178,7 @@ const Auth = (() => {
   }
 
   function formGanti() {
-    return `${stepper()}<h2>${st.kedaluwarsa ? 'Kata sandi kedaluwarsa' : 'Ganti kata sandi'}</h2><p class="lg-sub">Halo <b>${esc(st.nama)}</b>, demi keamanan Anda wajib membuat kata sandi baru${st.pertama ? ' sebelum memakai aplikasi' : ''}. Kata sandi berlaku 30 hari dan tidak boleh sama dengan yang pernah dipakai.</p>${pesan()}
+    return `${stepper()}<h2>${st.pertama ? 'Buat kata sandi' : st.kedaluwarsa ? 'Kata sandi kedaluwarsa' : 'Ganti kata sandi'}</h2><p class="lg-sub">Halo <b>${esc(st.nama)}</b>, demi keamanan Anda wajib membuat kata sandi baru${st.pertama ? ' sebelum memakai aplikasi' : ''}. Kata sandi berlaku 30 hari dan tidak boleh sama dengan yang pernah dipakai.</p>${pesan()}
       <form id="fGanti" novalidate>
         <input type="text" name="username" value="${esc(st.npp)}" autocomplete="username" hidden>
         <label class="fld"><span>Kata sandi baru</span><div class="inp-ic">${ic('key', 17)}<input id="iBaru" type="password" autocomplete="new-password" placeholder="Minimal 8 karakter, huruf + angka" autofocus required><button type="button" class="eye" data-eye="iBaru" aria-label="Tampilkan sandi">${ic('eye', 17)}</button></div></label>
@@ -228,11 +230,14 @@ const Auth = (() => {
   }
 
   function formOtp() {
-    return `<h2>Verifikasi dua langkah</h2><p class="lg-sub">Buka <b>Microsoft Authenticator</b> dan masukkan kode 6 digit untuk akun <b>FinSight</b> (NPP ${esc(st.npp)}).</p>${pesan()}
+    // v1.12: sandi kedaluwarsa → kode authenticator wajib lebih dulu, baru boleh membuat sandi baru
+    const judul = st.gantiSandi ? 'Verifikasi sebelum ganti sandi' : 'Verifikasi dua langkah';
+    const sub = st.gantiSandi ? `Demi keamanan, masukkan kode 6 digit dari <b>Microsoft Authenticator</b> (NPP ${esc(st.npp)}) sebelum membuat kata sandi baru.` : `Buka <b>Microsoft Authenticator</b> dan masukkan kode 6 digit untuk akun <b>FinSight</b> (NPP ${esc(st.npp)}).`;
+    return `<h2>${judul}</h2><p class="lg-sub">${sub}</p>${pesan()}
       <form id="fOtp" novalidate>
         <div class="otp-wrap">${ic('phonem', 30)}<input class="otp" id="iOtp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="\\d{6}" placeholder="••••••" autofocus aria-label="Kode authenticator"></div>
         ${Api.DEMO && window.DemoAPI ? `<div class="lg-demo">Demo: kode saat ini <b id="demoKode">…</b></div>` : ''}
-        <button class="btn btn-primary btn-block" type="submit">${st.sibuk ? '<span class="spin"></span> Memverifikasi…' : 'Masuk ' + ic('arrowright', 17)}</button>
+        <button class="btn btn-primary btn-block" type="submit">${st.sibuk ? '<span class="spin"></span> Memverifikasi…' : st.gantiSandi ? 'Verifikasi & lanjut ' + ic('arrowright', 17) : 'Masuk ' + ic('arrowright', 17)}</button>
       </form>
       <div class="lg-hint">${ic('info', 15)}<span>Kode berganti setiap 30 detik. HP hilang atau ganti HP? Hubungi Super Admin untuk <b>Reset 2FA</b>.</span></div>
       <button class="btn-link" data-a="ulang">${ic('left', 15)} Ganti akun</button>`;
@@ -260,7 +265,7 @@ const Auth = (() => {
     app.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => {
       if (b.dataset.a === 'ulang') tampil();
       if (b.dataset.a === 'qrBaru') kirim('auth.qrBaru', { tiket: st.tiket });
-      if (b.dataset.a === 'lupa') { st.pesan = 'Hubungi Super Admin untuk mereset kata sandi Anda (menu Pengguna & Peran → Reset akses). Setelah direset, kata sandi kembali = NPP.'; st.jenis = 'warn'; render(); }
+      if (b.dataset.a === 'lupa') { st.pesan = 'Hubungi Super Admin untuk mereset akses Anda (menu Pengguna & Peran → Reset akses). Anda akan menerima kode aktivasi sekali pakai (berlaku 24 jam) — ketik kode itu di kolom kata sandi.'; st.jenis = 'warn'; render(); }
     });
     const fL = $('#fLogin');
     if (fL) {
@@ -270,7 +275,7 @@ const Auth = (() => {
         e.preventDefault();
         const n = npp.value.trim(), pw = $('#iPw').value;
         if (!/^\d{5}$/.test(n)) return salah('NPP harus 5 digit angka.');
-        if (!pw) return salah('Masukkan kata sandi.');
+        if (!pw) return salah('Masukkan kata sandi atau kode aktivasi.');
         if (App.brand().ts && !tsToken) return salah('Selesaikan verifikasi keamanan (Cloudflare) terlebih dahulu.');
         st.npp = n; localStorage.setItem('fs_npp_akhir', n);
         const ts = tsToken; tsToken = '';
@@ -350,13 +355,14 @@ const Auth = (() => {
     const d = r.data;
     st.tiket = d.tiket || st.tiket; st.nama = d.nama || st.nama;
     if (d.langkah === 'GANTI_SANDI') {
-      st.langkah = 'GANTI_SANDI'; st.pertama = d.pertama; st.kedaluwarsa = !!d.kedaluwarsa; st.alurPertama = !d.kedaluwarsa;
+      st.langkah = 'GANTI_SANDI'; st.pertama = d.pertama; st.kedaluwarsa = !!d.kedaluwarsa; st.alurPertama = !d.kedaluwarsa && !d.f2; st.gantiSandi = false;
       // v1.7: sandi berlaku 30 hari → wajib membuat sandi baru yang belum pernah dipakai
-      st.pesan = d.pertama ? 'Login pertama berhasil. Silakan buat kata sandi baru.' : d.kedaluwarsa ? 'Kata sandi Anda sudah berlaku ' + (d.hari || 30) + ' hari. Wajib membuat kata sandi baru (tidak boleh sama dengan sandi yang pernah dipakai).' : 'Admin meminta Anda mengganti kata sandi.';
-      st.jenis = d.kedaluwarsa ? 'warn' : 'ok';
+      // v1.12: kode aktivasi diterima (kini hangus); f2 = kode authenticator sudah diverifikasi
+      st.pesan = d.pertama ? 'Kode aktivasi diterima dan kini tidak berlaku lagi. Buat kata sandi pribadi Anda dalam 10 menit.' : d.f2 ? 'Kode authenticator benar. Buat kata sandi baru (tidak boleh sama dengan sandi yang pernah dipakai).' : d.kedaluwarsa ? 'Kata sandi Anda sudah berlaku ' + (d.hari || 30) + ' hari. Wajib membuat kata sandi baru (tidak boleh sama dengan sandi yang pernah dipakai).' : 'Admin meminta Anda mengganti kata sandi.';
+      st.jenis = d.kedaluwarsa && !d.f2 ? 'warn' : 'ok';
     }
     else if (d.langkah === 'SETUP_2FA') { st.langkah = 'SETUP_2FA'; st.data = d; st.qrSampai = Date.now() + (Number(d.berlakuDetik) || 180) * 1000; st.alurPertama = true; st.pesan = r.message || ''; st.jenis = 'ok'; }
-    else if (d.langkah === 'OTP') { st.langkah = 'OTP'; st.pesan = r.message || ''; st.jenis = 'ok'; }
+    else if (d.langkah === 'OTP') { st.langkah = 'OTP'; st.gantiSandi = !!d.gantiSandi; st.pesan = r.message || ''; st.jenis = d.gantiSandi ? 'warn' : 'ok'; }
     else if (d.langkah === 'SELESAI') {
       clearInterval(demoTimer); clearInterval(qrTimer);
       st.data = null;                       // QR dibuang dari memori setelah aktif

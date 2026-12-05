@@ -242,7 +242,7 @@ window.DemoAPI = (() => {
   setting.PMI_PT = JSON.stringify(['PT Minori Pemagang', 'PT Minori SSW', 'PT Aji', 'PT Nagomi']);
   setting.TURNSTILE_SITEKEY = ''; setting.AKTIVASI_JAM = '72';
   KET.PERAN_AKSES = 'Menu yang boleh dibuka tiap peran'; KET.PMI_PT = 'Daftar PT penempatan debitur KUR PMI';
-  KET.TURNSTILE_SITEKEY = 'Site key Cloudflare Turnstile (publik)'; KET.AKTIVASI_JAM = 'Masa berlaku sandi awal (jam)';
+  KET.TURNSTILE_SITEKEY = 'Site key Cloudflare Turnstile (publik)'; KET.AKTIVASI_JAM = 'Tidak dipakai sejak v1.12 — kode aktivasi selalu berlaku 24 jam & sekali pakai';
   const KHUSUS = ['PERAN_AKSES', 'PMI_PT', 'TURNSTILE_SITEKEY', 'AKTIVASI_JAM', 'AKSES_DATA'];
   setting.AKSES_DATA = '';
   let pakDoc = null;
@@ -299,6 +299,10 @@ window.DemoAPI = (() => {
   // 1 akun = 1 perangkat: id sesi terakhir per NPP (disimpan di browser ini)
   const KS = 'fs_demo_sesi';
   const sesiAktif = () => { try { return JSON.parse(localStorage.getItem(KS) || '{}'); } catch (e) { return {}; } };
+  // v1.12: batas idle "server" demo (7 menit tanpa permintaan) — aktivitas terakhir per token
+  const KA = 'fs_demo_aktif', IDLE_MENIT = 7;
+  const aktifMap = () => { try { return JSON.parse(localStorage.getItem(KA) || '{}'); } catch (e) { return {}; } };
+  const tandaiAktif = (k) => { const m = aktifMap(); m[k] = Date.now(); Object.keys(m).forEach((x) => { if (Date.now() - m[x] > 36e5) delete m[x]; }); localStorage.setItem(KA, JSON.stringify(m)); };
 
   // ---------- Log blast ----------
   const logs = [];
@@ -348,23 +352,49 @@ window.DemoAPI = (() => {
     alasanSesi = '';
     const p = bacaTok(t); if (!p || p.s) return null;
     const aktif = sesiAktif()[p.n];
+    if (aktif === '-') return null;                                   // v1.12: sudah keluar (token dicabut)
     if (aktif && p.j !== aktif) { alasanSesi = 'LAIN'; return null; }
-    const u = users.find((x) => x.npp === p.n); if (u && u.status !== 'Aktif') { alasanSesi = 'NONAKTIF'; return null; } if (!u || u.peran !== p.r) return null; return u;
+    const u = users.find((x) => x.npp === p.n); if (u && u.status !== 'Aktif') { alasanSesi = 'NONAKTIF'; return null; } if (!u || u.peran !== p.r) return null;
+    const k = p.n + '_' + p.i, akhir = aktifMap()[k] || 0;              // v1.12: batas idle di server
+    if (!akhir || Date.now() - akhir > IDLE_MENIT * 6e4) { alasanSesi = 'IDLE'; return null; }
+    if (Date.now() - akhir > 3e4) tandaiAktif(k);
+    return u;
   };
-  const gagalSesi = () => (alasanSesi === 'NONAKTIF' ? fail('Status Anda Nonaktif, silahkan Hubungi Administrator !!', 'AUTH', { alasan: 'NONAKTIF' }) : alasanSesi === 'LAIN' ? fail('Akun Anda baru saja masuk di perangkat lain. Sesi di perangkat ini ditutup otomatis.', 'AUTH', { alasan: 'LAIN' }) : fail('Sesi berakhir. Silakan masuk kembali.', 'AUTH'));
-  const keamanan = (npp) => { const c = cred()[npp]; if (c && c.blokir) return 'Diblokir'; if (c && c.kunci > Date.now()) return 'Terkunci';
-    return !c || !c.pw ? 'Belum aktivasi' : c.ch ? 'Wajib ganti sandi' : sisaHari(c) === 0 ? 'Sandi kedaluwarsa' : !c.t ? 'Belum 2FA' : '2FA aktif'; };
-  /** v1.7: salah 5× → 15 menit, 7× → 30 menit, 10× → diblokir (hanya Super Admin yang membuka). */
+  const gagalSesi = () => (alasanSesi === 'NONAKTIF' ? fail('Status Anda Nonaktif, silahkan Hubungi Administrator !!', 'AUTH', { alasan: 'NONAKTIF' }) : alasanSesi === 'LAIN' ? fail('Akun Anda baru saja masuk di perangkat lain. Sesi di perangkat ini ditutup otomatis.', 'AUTH', { alasan: 'LAIN' })
+    : alasanSesi === 'IDLE' ? fail('Sesi berakhir karena tidak ada aktivitas selama ' + IDLE_MENIT + ' menit. Silakan masuk kembali.', 'AUTH', { alasan: 'IDLE' }) : fail('Sesi berakhir. Silakan masuk kembali.', 'AUTH'));
+  // v1.12: kode aktivasi sekali pakai (berlaku 24 jam). Akun contoh demo yang belum aktivasi memakai kode demo bersama.
+  const KODE_DEMO = 'DEMOK-AKTIF', HURUF_KODE = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const normKode = (k) => String(k || '').toUpperCase().replace(/[\s-]/g, '');
+  const buatKode = (npp) => {
+    const b = crypto.getRandomValues(new Uint8Array(10)), m = Array.from(b).map((x) => HURUF_KODE[x % 32]).join('');
+    const all = cred(), hh = all[npp] && [all[npp].pw].concat(all[npp].hh || []).filter(Boolean);
+    all[npp] = { akt: m, ax: Date.now() + 24 * 36e5 }; if (hh && hh.length) all[npp].hh = hh.slice(0, 24);
+    setCred(all); return { kodeAktivasi: m.slice(0, 5) + '-' + m.slice(5), berlakuSampai: all[npp].ax, berlakuJam: 24 };
+  };
+  /** 'OK' | 'KEDALUWARSA' | '' (salah / tidak ada) */
+  const cekKode = (npp, k) => {
+    const c = cred()[npp];
+    if (c && c.akt) return normKode(k) === c.akt ? (c.ax > Date.now() ? 'OK' : 'KEDALUWARSA') : '';
+    return !(c && c.aktHabis) && normKode(k) === normKode(KODE_DEMO) ? 'OK' : '';
+  };
+  const keamanan = (npp) => { const c = cred()[npp]; if (c && c.kunci > Date.now()) return 'Terkunci';
+    return !c || !c.pw ? (c && (c.aktHabis || (c.akt && c.ax <= Date.now())) ? 'Perlu kode aktivasi' : 'Belum aktivasi') : c.ch ? 'Wajib ganti sandi' : sisaHari(c) === 0 ? 'Sandi kedaluwarsa' : !c.t ? 'Belum 2FA' : '2FA aktif'; };
+  /** v1.12: salah 5× → 15 menit, 7× → 30 menit, ≥ 10× → 60 menit — tanpa blokir permanen & tanpa mencabut sesi. */
   const gagal = (npp) => {
     const all = cred(), c = all[npp] || (all[npp] = {}), n = (c.g = (c.g || 0) + 1);
     let pesan = '';
-    if (n >= 10) { c.blokir = Date.now(); pesan = ' Akun DIBLOKIR karena 10x salah. Hubungi Super Admin untuk membuka blokir.'; }
-    else if (n === 5 || n === 7) { c.kunci = Date.now() + (n === 5 ? 15 : 30) * 6e4; pesan = ' Akun dikunci ' + (n === 5 ? 15 : 30) + ' menit.'; }
-    else { const L = n < 5 ? 5 : n < 7 ? 7 : 10, sisa = L - n; if (sisa <= 2) pesan = L === 10 ? ' Sisa ' + sisa + ' percobaan sebelum akun DIBLOKIR (hanya dapat dibuka Super Admin).' : ' Sisa ' + sisa + ' percobaan sebelum akun dikunci ' + (L === 5 ? 15 : 30) + ' menit.'; }
+    const menit = n === 5 ? 15 : n === 7 ? 30 : n >= 10 ? 60 : 0;
+    if (menit) { c.kunci = Date.now() + menit * 6e4; pesan = ' Akun dikunci ' + menit + ' menit karena ' + n + 'x salah.'; }
+    else { const L = n < 5 ? 5 : n < 7 ? 7 : 10, sisa = L - n; if (sisa <= 2) pesan = ' Sisa ' + sisa + ' percobaan sebelum akun dikunci ' + (L === 5 ? 15 : L === 7 ? 30 : 60) + ' menit.'; }
     setCred(all); return pesan;
   };
-  const kunciPesan = (c) => (c && c.blokir ? 'Akun DIBLOKIR karena 10x salah kata sandi / kode. Hanya Super Admin yang dapat membuka blokir (Pengguna & Peran → Reset akses → Buka kunci akun).'
-    : c && c.kunci > Date.now() ? 'Akun dikunci sementara karena terlalu banyak percobaan gagal. Coba lagi ' + Math.ceil((c.kunci - Date.now()) / 6e4) + ' menit lagi atau hubungi Super Admin.' : '');
+  const kunciPesan = (c) => (c && c.kunci > Date.now() ? 'Akun dikunci sementara karena terlalu banyak percobaan gagal. Coba lagi ' + Math.ceil((c.kunci - Date.now()) / 6e4) + ' menit lagi atau hubungi Super Admin.' : '');
+  const masukSelesai = (u, pesan) => {
+    const j = Math.random().toString(36).slice(2, 10), sa = sesiAktif(); sa[u.npp] = j; localStorage.setItem(KS, JSON.stringify(sa));
+    u.login = new Date().toISOString();
+    const i = Date.now(); tandaiAktif(u.npp + '_' + i);
+    return ok({ langkah: 'SELESAI', token: tok({ n: u.npp, r: u.peran, i, x: Date.now() + 8 * 36e5, j }), me: me(u), akses: menuPeran(u.peran) }, pesan || '');
+  };
 
   // ---------- Statistik log ----------
   const hariIniMs = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
@@ -379,7 +409,7 @@ window.DemoAPI = (() => {
   // Hak akses rute = sama dengan server: '*' semua peran, 'A' Super Admin saja, ['menu',…] butuh salah satu menu
   const ROLES = {
     'blast.kirim': ['blast'], 'blast.proses': ['blast'], 'blast.batal': ['blast'], 'template.list': ['blast', 'template'], 'template.simpan': ['template'], 'wa.tes': 'A',
-    'user.list': 'A', 'user.simpan': 'A', 'user.reset': 'A', 'user.gantiNpp': 'A', 'peran.simpan': 'A', 'pmi.simpan': 'A', 'setting.get': 'A', 'setting.simpan': 'A', 'rahasia.simpan': 'A', 'snapshot.jalankan': 'A', 'import.run': 'A',
+    'user.list': 'A', 'user.simpan': 'A', 'user.reset': 'A', 'user.gantiNpp': 'A', 'user.hapus': 'A', 'peran.simpan': 'A', 'pmi.simpan': 'A', 'setting.get': 'A', 'setting.simpan': 'A', 'rahasia.simpan': 'A', 'snapshot.jalankan': 'A', 'import.run': 'A',
     'pmi.sumber.simpan': 'A', 'pmi.sumber.hapus': 'A', 'pmi.sumber.info': 'A', 'keamanan.status': 'A', 'keamanan.simpan': 'A',
     'analisa.template.list': ['analisa'], 'analisa.template.ambil': ['analisa'], 'analisa.template.simpan': 'A', 'analisa.template.hapus': 'A',
     'analisa.data.list': ['analisa'], 'analisa.data.impor': ['analisa'], 'analisa.data.hapus': ['analisa'], 'analisa.catat': ['analisa'],
@@ -405,24 +435,37 @@ window.DemoAPI = (() => {
       if (kunciPesan(c)) return fail(kunciPesan(c), 'LOCKED');
       if (u && !u.peran) return fail('Akun ini tidak memiliki peran yang valid. Hubungi Super Admin.', 'FORBIDDEN');
       const aktif = c && c.pw;
+      // v1.12: akun belum aktivasi masuk dengan kode aktivasi sekali pakai (bukan lagi sandi = NPP)
+      const kode = u && !aktif ? cekKode(npp, d.password) : '';
+      const benar = u && (aktif ? c.pw === d.password : !!kode);
       // v1.11: akun Nonaktif + sandi benar → pesan jelas (sama dengan server)
-      if (u && u.status !== 'Aktif' && (aktif ? c.pw === d.password : d.password === npp)) return fail('Status Anda Nonaktif, silahkan Hubungi Administrator !!', 'NONAKTIF');
-      const cocok = u && u.status === 'Aktif' && (aktif ? c.pw === d.password : d.password === npp);
-      if (!cocok) { const ps = u ? gagal(npp) : ''; return fail('NPP atau kata sandi salah.' + ps, 'AUTH_FAIL'); }
+      if (benar && u.status !== 'Aktif') return fail('Status Anda Nonaktif, silahkan Hubungi Administrator !!', 'NONAKTIF');
+      if (!benar) { const ps = gagal(npp); return fail('NPP, kata sandi, atau kode aktivasi salah.' + ps, 'AUTH_FAIL'); }
+      if (kode === 'KEDALUWARSA') return fail('Kode aktivasi sudah kedaluwarsa (berlaku 24 jam). Minta Super Admin membuat kode aktivasi baru lewat Pengguna & Peran → Reset akses.', 'EXPIRED');
       { const all = cred(); if (all[npp] && all[npp].pw && !all[npp].pa) { all[npp].pa = Date.now(); setCred(all); } }     // hitungan salah kembali 0 hanya setelah login penuh
-      if (!aktif || c.ch) return ok({ langkah: 'GANTI_SANDI', tiket: tok({ n: npp, s: 'pw', x: Date.now() + 6e5 }), nama: u.nama, pertama: !aktif });
-      if (sisaHari(cred()[npp]) === 0) return ok({ langkah: 'GANTI_SANDI', tiket: tok({ n: npp, s: 'pw', x: Date.now() + 6e5 }), nama: u.nama, pertama: false, kedaluwarsa: true, hari: SANDI_HARI });
+      if (!aktif) {                                                     // kode hangus begitu dipakai
+        const all = cred(), x = all[npp] || (all[npp] = {}); delete x.akt; delete x.ax; x.aktHabis = 1; setCred(all);
+        return ok({ langkah: 'GANTI_SANDI', tiket: tok({ n: npp, s: 'pw', x: Date.now() + 6e5 }), nama: u.nama, pertama: true, hari: SANDI_HARI });
+      }
+      // v1.12: sandi kedaluwarsa / wajib ganti + 2FA aktif → kode authenticator DULU
+      if (c.ch || sisaHari(cred()[npp]) === 0) {
+        if (c.t) return ok({ langkah: 'OTP', tiket: tok({ n: npp, s: 'otp', g: 1, x: Date.now() + 6e5 }), nama: u.nama, gantiSandi: true, kedaluwarsa: !c.ch, hari: SANDI_HARI },
+          'Kata sandi Anda sudah berlaku ' + SANDI_HARI + ' hari. Masukkan kode authenticator, lalu buat kata sandi baru.');
+        return ok({ langkah: 'GANTI_SANDI', tiket: tok({ n: npp, s: 'pw', x: Date.now() + 6e5 }), nama: u.nama, pertama: false, kedaluwarsa: !c.ch, hari: SANDI_HARI });
+      }
       if (!c.t) return ok(await mulai2fa(u));
       return ok({ langkah: 'OTP', tiket: tok({ n: npp, s: 'otp', x: Date.now() + 6e5 }), nama: u.nama });
     }
     if (a === 'auth.gantiSandi') {
       const p = bacaTok(d.tiket); if (!p || p.s !== 'pw') return fail('Langkah login kedaluwarsa. Silakan masuk ulang dari awal.', 'AUTH');
       const v = String(d.baru || ''), u = users.find((x) => x.npp === p.n);
-      const gl = validSandi(v, p.n); if (gl) return fail(gl, 'VALIDATION');
       const c = cred(); c[p.n] = c[p.n] || {};
+      if (c[p.n].t && !p.f2) return fail('Demi keamanan, masukkan kode authenticator terlebih dahulu sebelum membuat kata sandi baru. Silakan masuk ulang.', 'AUTH');   // v1.12
+      const gl = validSandi(v, p.n); if (gl) return fail(gl, 'VALIDATION');
       if (sandiPernah(c[p.n], v)) return fail(PESAN_PERNAH, 'PERNAH');
-      pasangSandi(c[p.n], v); setCred(c);
+      pasangSandi(c[p.n], v); delete c[p.n].aktHabis; setCred(c);
       if (!c[p.n].t) return ok(await mulai2fa(u), 'Kata sandi berhasil diganti.');
+      if (p.f2) return masukSelesai(u, 'Kata sandi berhasil diganti.');
       return ok({ langkah: 'OTP', tiket: tok({ n: p.n, s: 'otp', x: Date.now() + 6e5 }), nama: u.nama }, 'Kata sandi berhasil diganti.');
     }
     if (a === 'app.brand') return ok({ nama: setting.NAMA_APLIKASI, sub: setting.SUBJUDUL, logo: setting.LOGO_DATA || '', ukuran: +setting.LOGO_UKURAN || 34, teks: setting.LOGO_TEKS !== 'tidak', sver, ts: tsSecret ? setting.TURNSTILE_SITEKEY : '',
@@ -446,9 +489,10 @@ window.DemoAPI = (() => {
       if (L < 0) { const ps = lingkup === 'otp' ? gagal(p.n) : ''; return fail((lingkup === '2fa' ? 'Kode tidak cocok. Pastikan jam ponsel otomatis lalu masukkan kode terbaru.' : 'Kode authenticator salah atau sudah dipakai.') + ps, 'OTP_FAIL'); }
       if (lingkup === '2fa') { x.t = x.tp; x.ta = Date.now(); delete x.tp; delete x.tq; delete x.tx; }
       x.ls = L; x.g = 0; setCred(c);
-      u.login = new Date().toISOString();
-      const j = Math.random().toString(36).slice(2, 10), sa = sesiAktif(); sa[u.npp] = j; localStorage.setItem(KS, JSON.stringify(sa));
-      return ok({ langkah: 'SELESAI', token: tok({ n: u.npp, r: u.peran, i: Date.now(), x: Date.now() + 8 * 36e5, j }), me: me(u), akses: menuPeran(u.peran) }, lingkup === '2fa' ? 'Autentikasi dua faktor aktif.' : '');
+      if (lingkup === 'otp' && (p.g || x.ch || sisaHari(x) === 0)) {    // v1.12: 2FA lolos → baru boleh membuat sandi baru
+        return ok({ langkah: 'GANTI_SANDI', tiket: tok({ n: u.npp, s: 'pw', f2: 1, x: Date.now() + 6e5 }), nama: u.nama, pertama: false, kedaluwarsa: !x.ch, hari: SANDI_HARI, f2: true }, 'Kode authenticator benar. Buat kata sandi baru untuk melanjutkan.');
+      }
+      return masukSelesai(u, lingkup === '2fa' ? 'Autentikasi dua faktor aktif.' : '');
     }
     // ----- butuh sesi
     const u = sesi(body.token);
@@ -546,7 +590,7 @@ window.DemoAPI = (() => {
       case 'cache.refresh': return ok({ ver, berubah: false }, 'Data sudah paling baru.');
       case 'snapshot.jalankan': return ok({ r: { ok: true, periode: PERIODE }, snap }, 'Snapshot periode ' + PERIODE + ' diperbarui.');
       case 'auth.me': return ok({ me: me(u), totpAktif: true, sandiHari: sisaHari(cred()[u.npp]), sandiBerlaku: SANDI_HARI });
-      case 'auth.logout': return ok(null, 'Anda telah keluar.');
+      case 'auth.logout': { const sa = sesiAktif(); sa[u.npp] = '-'; localStorage.setItem(KS, JSON.stringify(sa)); return ok(null, 'Anda telah keluar.'); }   // v1.12: logout apa pun mencabut token
       case 'auth.ubahSandi': {
         const c = cred(), x = c[u.npp];
         if (x.pw !== d.lama) return fail('Kata sandi lama salah.', 'VALIDATION');
@@ -554,7 +598,9 @@ window.DemoAPI = (() => {
         const gl = validSandi(d.baru, u.npp); if (gl) return fail(gl, 'VALIDATION');
         if (sandiPernah(x, String(d.baru))) return fail(PESAN_PERNAH, 'PERNAH');
         pasangSandi(x, String(d.baru)); setCred(c);
-        return ok({ token: tok({ n: u.npp, r: u.peran, i: Date.now(), x: Date.now() + 8 * 36e5 }) }, 'Kata sandi diperbarui. Sesi di perangkat lain telah diakhiri.');
+        const j = Math.random().toString(36).slice(2, 10), sa = sesiAktif(); sa[u.npp] = j; localStorage.setItem(KS, JSON.stringify(sa));
+        const i = Date.now(); tandaiAktif(u.npp + '_' + i);
+        return ok({ token: tok({ n: u.npp, r: u.peran, i, x: Date.now() + 8 * 36e5, j }) }, 'Kata sandi diperbarui. Sesi di perangkat lain telah diakhiri.');
       }
       case 'template.list': return ok({ templates: u.peran === 'Admin' ? tpl : tpl.filter((t) => t.aktif) });
       case 'template.simpan': {
@@ -628,7 +674,7 @@ window.DemoAPI = (() => {
         if (!/^\d{5}$/.test(baru)) return fail('NPP baru harus 5 digit angka.', 'VALIDATION');
         if (baru === x.npp) return fail('NPP baru sama dengan NPP lama.', 'VALIDATION');
         if (users.some((y) => y.npp === baru)) return fail('NPP ' + baru + ' sudah dipakai pengguna lain.', 'VALIDATION');
-        const lama = x.npp, c = cred(); if (c[lama]) { c[baru] = c[lama]; delete c[lama]; setCred(c); }
+        const lama = x.npp, c = cred(); delete c[baru]; if (c[lama]) { c[baru] = c[lama]; delete c[lama]; } setCred(c);   // v1.12: jejak NPP tujuan dibersihkan
         const sa = sesiAktif(); delete sa[lama]; localStorage.setItem(KS, JSON.stringify(sa));
         x.npp = baru;
         users.forEach((y) => { if (y.upliner === lama) y.upliner = baru; });       // v1.7: bawahan ikut pindah upliner
@@ -681,19 +727,38 @@ window.DemoAPI = (() => {
           if (up === d.npp) return fail('Upliner tidak boleh dirinya sendiri.', 'VALIDATION');
           if (bawahan(d.npp).includes(up)) return fail('Upliner tidak valid: ' + up + ' adalah bawahan (downliner) dari ' + d.npp + '.', 'VALIDATION');
         }
+        const baru = !x;
         if (!x) { x = { npp: d.npp, dibuat: new Date().toISOString(), login: '', upliner: '' }; users.push(x); }
         Object.assign(x, { nama: d.nama, email: d.email || '', peran: d.peran, status: d.status });
         if (adaUp) x.upliner = up;
         ver = String(Date.now());
-        return ok({ npp: d.npp }, d.mode === 'tambah' ? 'Pengguna ditambahkan. Sandi awal = NPP.' : 'Data pengguna diperbarui.');
+        if (!baru) return ok({ npp: d.npp }, 'Data pengguna diperbarui.');
+        { const c = cred(); delete c[d.npp]; setCred(c); const sa = sesiAktif(); sa[d.npp] = '-'; localStorage.setItem(KS, JSON.stringify(sa)); }   // v1.12: jejak NPP lama dibersihkan
+        const k = buatKode(d.npp);
+        return ok(Object.assign({ npp: d.npp }, k), 'Pengguna ditambahkan. Kode aktivasi (sekali pakai, berlaku 24 jam): ' + k.kodeAktivasi + ' — sampaikan langsung kepada pengguna.');
       }
       case 'user.reset': {
+        if (d.mode === 'semua') {                                       // v1.12: kode aktivasi baru (riwayat sandi tetap disimpan)
+          const k = buatKode(d.npp), sa = sesiAktif(); sa[d.npp] = '-'; localStorage.setItem(KS, JSON.stringify(sa));
+          return ok(Object.assign({ npp: d.npp }, k), 'Akses ' + d.npp + ' direset. Kode aktivasi (sekali pakai, berlaku 24 jam): ' + k.kodeAktivasi + ' — masuk dengan NPP + kode ini, lalu wajib membuat sandi baru & scan QR baru.');
+        }
         const c = cred();
-        if (d.mode === 'semua') { const hh = c[d.npp] && [c[d.npp].pw].concat(c[d.npp].hh || []).filter(Boolean); delete c[d.npp]; if (hh && hh.length) c[d.npp] = { hh }; }
-        else if (d.mode === '2fa' && c[d.npp]) { delete c[d.npp].t; delete c[d.npp].tp; delete c[d.npp].tq; delete c[d.npp].tx; delete c[d.npp].ls; }
+        if (d.mode === '2fa' && c[d.npp]) { delete c[d.npp].t; delete c[d.npp].tp; delete c[d.npp].tq; delete c[d.npp].tx; delete c[d.npp].ls; }
         else if (d.mode === 'buka' && c[d.npp]) { delete c[d.npp].kunci; delete c[d.npp].blokir; c[d.npp].g = 0; }
         setCred(c);
-        return ok(null, d.mode === 'buka' ? 'Kunci akun dibuka.' : d.mode === '2fa' ? 'Authenticator direset. QR baru tampil saat login berikutnya.' : 'Akses direset. Login dengan sandi = NPP.');
+        return ok(null, d.mode === 'buka' ? 'Kunci akun ' + d.npp + ' dibuka. Hitungan salah sandi kembali 0.' : 'Authenticator direset. QR baru tampil saat login berikutnya.');
+      }
+      case 'user.hapus': {                                              // v1.12
+        const i = users.findIndex((y) => y.npp === d.npp);
+        if (i < 0) return fail('Pengguna tidak ditemukan.');
+        if (d.npp === u.npp) return fail('Anda tidak dapat menghapus akun Anda sendiri.', 'VALIDATION');
+        if (users[i].peran === 'Admin' || d.npp === SA_NPP) return fail('Akun Super Admin tidak dapat dihapus.', 'VALIDATION');
+        let nb = 0; users.forEach((y) => { if (y.upliner === d.npp) { y.upliner = ''; nb++; } });
+        users.splice(i, 1);
+        const c = cred(); delete c[d.npp]; setCred(c);
+        const sa = sesiAktif(); sa[d.npp] = '-'; localStorage.setItem(KS, JSON.stringify(sa));
+        ver = String(Date.now());
+        return ok({ npp: d.npp, bawahan: nb }, 'Pengguna ' + d.npp + ' dihapus. Semua sesi, kata sandi & authenticator-nya dicabut' + (nb ? '; upliner ' + nb + ' bawahan dikosongkan' : '') + '. Data debitur & pipeline tidak diubah.');
       }
       case 'setting.get': return ok({ setting, keterangan: KET, rahasia: { FONNTE_TOKEN: token }, sistem: { versi: '1.7.0 (demo)', dataVer: ver, spreadsheetUrl: 'https://docs.google.com/spreadsheets/', folderEkspor: '', pemicu: ['onChangeData', 'prosesAntrian', 'warmupCache', 'snapshotHarian'] } });
       case 'setting.simpan': {
@@ -730,13 +795,13 @@ window.DemoAPI = (() => {
       // ----- v1.3: keamanan
       case 'keamanan.status': {
         const ak = users.filter((x) => x.status === 'Aktif');
-        return ok({ gerbang: { aktif: false, lewatSekarang: false, ip: '', negara: '', rahasiaCocok: false },
+        return ok({ gerbang: { aktif: false, lewatSekarang: false, ip: '', negara: '', rahasiaCocok: false, darurat: 0, gagalTertutup: true, demo: true },
           turnstile: { aktif: !!(tsSecret && setting.TURNSTILE_SITEKEY), siteKey: setting.TURNSTILE_SITEKEY, secretAda: !!tsSecret, secretSamar: tsSecret ? tsSecret.slice(0, 4) + '••••••' + tsSecret.slice(-3) : '' },
           berbagi: [{ jenis: 'Database utama', nama: '🗃️ FinSight — Database (demo)', akses: 'PRIVATE', izin: 'NONE', publik: false, domain: false, editor: 1, pembaca: 0, aman: true },
             { jenis: 'Folder FinSight', nama: '📁 FinSight', akses: 'PRIVATE', izin: 'NONE', publik: false, domain: false, editor: 1, pembaca: 0, aman: true }],
-          akun: { total: ak.length, superAdmin: ak.filter((x) => x.peran === 'Admin').length, superGanda: 0, tanpa2fa: ak.filter((x) => keamanan(x.npp) === 'Belum 2FA').map((x) => x.npp), belumAktif: ak.filter((x) => keamanan(x.npp) === 'Belum aktivasi').map((x) => x.npp), kedaluwarsa: [],
-            terkunci: ak.filter((x) => keamanan(x.npp) === 'Terkunci').map((x) => x.npp), diblokir: ak.filter((x) => keamanan(x.npp) === 'Diblokir').map((x) => x.npp), sandiLama: ak.filter((x) => keamanan(x.npp) === 'Sandi kedaluwarsa').map((x) => x.npp), sandiHari: SANDI_HARI },
-          aktivasiJam: +setting.AKTIVASI_JAM || 72, wa: { mode: setting.WA_MODE, tokenAda: token.ada }, sesiJam: +setting.SESI_JAM || 8, log24: { gagalLogin: 0, ditolak: 0 } });
+          akun: { total: ak.length, superAdmin: ak.filter((x) => x.peran === 'Admin').length, superGanda: 0, tanpa2fa: ak.filter((x) => keamanan(x.npp) === 'Belum 2FA').map((x) => x.npp), belumAktif: ak.filter((x) => /aktivasi/.test(keamanan(x.npp))).map((x) => x.npp), kedaluwarsa: ak.filter((x) => keamanan(x.npp) === 'Perlu kode aktivasi').map((x) => x.npp),
+            terkunci: ak.filter((x) => keamanan(x.npp) === 'Terkunci').map((x) => x.npp), diblokir: [], sandiLama: ak.filter((x) => keamanan(x.npp) === 'Sandi kedaluwarsa').map((x) => x.npp), sandiHari: SANDI_HARI },
+          aktivasiJam: 24, kodeAktivasi: true, wa: { mode: setting.WA_MODE, tokenAda: token.ada }, sesiJam: +setting.SESI_JAM || 8, log24: { gagalLogin: 0, ditolak: 0 } });
       }
       case 'keamanan.simpan': {
         if (d.aksi === 'turnstile') {
@@ -747,8 +812,8 @@ window.DemoAPI = (() => {
         }
         if (d.aksi === 'turnstileOff') { setting.TURNSTILE_SITEKEY = ''; tsSecret = ''; sver = sver + '.'; return ok(null, 'Turnstile dimatikan.'); }
         if (d.aksi === 'gerbang') return fail('Permintaan ini belum lewat Cloudflare Worker dengan rahasia yang sama. (Mode demo tidak memakai Worker.)', 'VALIDATION');
-        if (d.aksi === 'gerbangOff') return ok(null, 'Gerbang Cloudflare dimatikan.');
-        if (d.aksi === 'aktivasi') { const j = Math.max(1, Math.min(720, Math.round(+d.jam) || 72)); setting.AKTIVASI_JAM = String(j); return ok({ jam: j }, 'Masa berlaku sandi awal: ' + j + ' jam.'); }
+        if (d.aksi === 'gerbangOff') return fail('Gerbang Cloudflare wajib aktif dan tidak dapat dimatikan dari aplikasi. Bila Worker bermasalah, jalankan matikanGerbang() dari editor Apps Script (akses langsung dibuka sementara 2 jam, lalu tertutup otomatis).', 'VALIDATION');
+        if (d.aksi === 'aktivasi') return ok({ jam: 24 }, 'Kode aktivasi selalu berlaku 24 jam dan sekali pakai — tidak perlu diatur.');
         return fail('Aksi tidak dikenal.', 'VALIDATION');
       }
       // ----- v1.3: Analisa

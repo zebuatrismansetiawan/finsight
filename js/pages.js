@@ -1399,8 +1399,8 @@ Pages.pengguna = {
     h += `<nav class="subnav" aria-label="Sub halaman pengguna"><a href="#" class="${f.tab === 'list' ? 'on' : ''}" data-act="tabU" data-v="list">${ic('users', 16)}<span>Daftar Pengguna</span>${L ? `<em>${U.num(L.length)}</em>` : ''}</a>
       <a href="#" class="${f.tab === 'peran' ? 'on' : ''}" data-act="tabU" data-v="peran">${ic('shield', 16)}<span>Peran & Hak Akses Menu</span><em>${Object.keys(this.peranAkses()).length + 1}</em></a></nav>`;
     if (f.tab === 'peran') return h + this.renderPeran();
-    h += `<div class="alert alert-info">${ic('key', 16)}<div><b>Alur login pertama:</b> pengguna masuk dengan NPP & kata sandi = NPP → wajib membuat kata sandi baru → memindai QR dengan Microsoft Authenticator. Gunakan <b>Reset akses</b> bila lupa sandi atau ganti HP. Satu akun hanya bisa aktif di <b>1 perangkat</b>.
-      <br><b>Kebijakan sandi (v1.7):</b> berlaku 30 hari lalu wajib diganti • tidak boleh memakai sandi lama • tidak boleh mengandung NPP • salah 5× → dikunci 15 menit, 7× → 30 menit, 10× → <b>diblokir</b> (hanya Super Admin yang membuka) • hanya ada <b>1 Super Admin</b>.</div></div>`;
+    h += `<div class="alert alert-info">${ic('key', 16)}<div><b>Alur login pertama (v1.12):</b> saat pengguna ditambahkan atau direset, aplikasi membuat <b>kode aktivasi</b> sekali pakai (berlaku 24 jam) yang hanya tampil sekali kepada Anda → pengguna masuk dengan NPP + kode itu → wajib membuat kata sandi baru → memindai QR dengan Microsoft Authenticator. Gunakan <b>Reset akses</b> bila lupa sandi atau ganti HP. Satu akun hanya bisa aktif di <b>1 perangkat</b>.
+      <br><b>Kebijakan sandi:</b> berlaku 30 hari lalu wajib diganti (akun ber-2FA memasukkan kode authenticator lebih dulu) • tidak boleh memakai sandi lama • tidak boleh mengandung NPP • salah 5× → dikunci 15 menit, 7× → 30 menit, 10× atau lebih → 60 menit (terbuka otomatis) • keluar / diam 7 menit mengakhiri sesi • hanya ada <b>1 Super Admin</b>.</div></div>`;
     if (!L) return h + '<div class="card pad"><span class="spin"></span> Memuat pengguna…</div>';
     const ganda = L.filter((u) => u.ganda);
     if (ganda.length) h += `<div class="alert alert-warn">${ic('alertc', 16)}<div><b>${U.num(ganda.length)} akun tercatat sebagai Super Admin kedua</b> (${ganda.map((u) => esc(u.npp + ' ' + u.nama)).join(', ')}) — tidak berlaku & tidak dapat masuk. Ubah perannya lewat tombol Edit.</div></div>`;
@@ -1416,14 +1416,14 @@ Pages.pengguna = {
       ${peranLain.length < 3 ? `<div class="card mk"><div><span>2FA aktif</span><b class="tnum pos">${n((u) => u.keamanan === '2FA aktif')}</b></div><i class="mk-ic" style="--c:#16A34A">${ic('phonem', 17)}</i></div>` : ''}</section>
       <section class="card tbl-card"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>NPP</th><th class="stick-h">Nama</th><th>Peran</th><th>Upliner (atasan)</th><th class="c">Downliner</th><th>Status</th><th>Keamanan</th><th>Login terakhir</th><th class="c">Aksi</th></tr></thead><tbody>
       ${L.map((u) => {
-        const kc = { '2FA aktif': 'pill-pos', 'Terkunci': 'pill-neg', 'Diblokir': 'pill-neg strong', 'Belum aktivasi': 'pill-grey', 'Wajib ganti sandi': 'pill-warn', 'Belum 2FA': 'pill-warn', 'Sandi kedaluwarsa': 'pill-warn' }[u.keamanan] || 'pill-grey';
+        const kc = { '2FA aktif': 'pill-pos', 'Terkunci': 'pill-neg', 'Diblokir': 'pill-neg strong', 'Belum aktivasi': 'pill-grey', 'Perlu kode aktivasi': 'pill-warn', 'Wajib ganti sandi': 'pill-warn', 'Belum 2FA': 'pill-warn', 'Sandi kedaluwarsa': 'pill-warn' }[u.keamanan] || 'pill-grey';
         return `<tr class="${u.status === 'Aktif' ? '' : 'row-off'}"><td><span class="idtag tnum">${esc(u.npp)}</span></td><td class="stick"><div class="ent"><span class="avatar xs">${esc(U.inisial(u.nama))}</span><div><b>${esc(u.nama)}</b>${u.npp === S.me.npp ? ' <span class="tag">Anda</span>' : ''}<small class="muted">${esc(u.email || '—')}</small></div></div></td>
           <td><span class="tag ${this.warna(u.peran)}">${esc(u.peran ? App.labelPeran(u.peran) : u.ganda ? 'Super Admin ganda (tidak berlaku)' : 'Peran tidak dikenal')}</span></td>
           <td>${u.upliner ? `<span class="up-c"><span class="idtag tnum">${esc(u.upliner)}</span><small>${esc(nama[u.upliner] || 'tidak terdaftar')}</small></span>` : '<span class="muted">—</span>'}</td>
           <td class="c tnum">${bawah[u.npp] ? `<span class="tag info">${U.num(bawah[u.npp])}</span>` : '<span class="muted">—</span>'}</td>
           <td>${UI.status(u.status)}</td><td><span class="pill ${kc}">${esc(u.keamanan)}</span>${u.sandiHari !== null && u.sandiHari !== undefined && u.keamanan === '2FA aktif' && u.sandiHari <= 7 ? `<small class="warn d-b">Sandi berakhir ${U.num(u.sandiHari)} hari lagi</small>` : ''}</td>
           <td class="muted nowrap">${u.login ? U.tglJam(new Date(u.login).getTime()) : 'Belum pernah'}</td>
-          <td class="c"><div class="acts"><button class="btn btn-sm btn-secondary" data-act="edit" data-npp="${esc(u.npp)}">${ic('edit', 14)} Edit</button><button class="btn btn-sm btn-ghost" data-act="reset" data-npp="${esc(u.npp)}">${ic('key', 14)} Reset akses</button></div></td></tr>`;
+          <td class="c"><div class="acts"><button class="btn btn-sm btn-secondary" data-act="edit" data-npp="${esc(u.npp)}">${ic('edit', 14)} Edit</button><button class="btn btn-sm btn-ghost" data-act="reset" data-npp="${esc(u.npp)}">${ic('key', 14)} Reset akses</button>${u.npp !== S.me.npp && u.peran !== 'Admin' ? `<button class="btn-icon sm" data-act="hapusUser" data-npp="${esc(u.npp)}" title="Hapus pengguna" aria-label="Hapus pengguna ${esc(u.npp)}">${ic('trash', 15)}</button>` : ''}</div></td></tr>`;
       }).join('')}</tbody></table></div></section>`;
     return h;
   },
@@ -1483,7 +1483,7 @@ Pages.pengguna = {
         <label class="fld"><span>Status</span><select id="uStatus" class="sel" ${diri ? 'disabled' : ''}><option ${u.status === 'Aktif' ? 'selected' : ''}>Aktif</option><option ${u.status === 'Nonaktif' ? 'selected' : ''}>Nonaktif</option></select></label>
         <label class="fld span2"><span>${ic('network', 14)} Upliner (atasan langsung)</span><select id="uUp" class="sel"><option value="">— Tanpa upliner —</option>${calon.map((x) => `<option value="${esc(x.npp)}" ${u.upliner === x.npp ? 'selected' : ''}>${esc(x.npp + ' — ' + x.nama + ' (' + App.labelPeran(x.peran) + ')')}</option>`).join('')}</select>
           <small>Data Dashboard Business Banking Manager, SME Credit Risk & Branch Manager mengikuti seluruh bawahannya (downliner). ${larang.size ? U.num(larang.size) + ' bawahan pengguna ini tidak ditampilkan agar tidak melingkar.' : ''}</small></label></div>
-        ${baru ? `<div class="alert alert-info sm">${ic('info', 15)}<div>Kata sandi awal = NPP. Pengguna wajib menggantinya & mendaftarkan Microsoft Authenticator saat login pertama.</div></div>` : ''}`,
+        ${baru ? `<div class="alert alert-info sm">${ic('info', 15)}<div>Setelah disimpan, <b>kode aktivasi</b> sekali pakai (berlaku 24 jam) tampil <b>satu kali</b> — sampaikan langsung ke pengguna. Pengguna wajib membuat kata sandi & mendaftarkan Microsoft Authenticator saat login pertama.</div></div>` : ''}`,
       footer: `<button class="btn btn-ghost" data-x="0">Batal</button><button class="btn btn-primary" data-x="1">${ic('check', 16)} Simpan</button>`
     });
     m.el.querySelector('#uNpp').oninput = (e) => { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 5); };
@@ -1505,9 +1505,36 @@ Pages.pengguna = {
       const r = await Api.call('user.simpan', { mode: baru ? 'tambah' : 'edit', npp, nama: m.el.querySelector('#uNama').value, email: m.el.querySelector('#uEmail').value, peran, status: m.el.querySelector('#uStatus').value, upliner: m.el.querySelector('#uUp').value });
       btn.disabled = false;
       if (!r.success) { this.muat(); return U.toast(r.message, 'err'); }
-      m.close(); U.toast(r.message, 'ok'); this.muat();
+      m.close(); this.muat();
+      if (r.data && r.data.kodeAktivasi) this.tampilKode({ npp, nama: m.el.querySelector('#uNama').value.trim() }, r.data, 'Pengguna ditambahkan');   // v1.12: kode tampil sekali
+      else U.toast(r.message, 'ok');
       if (typeof PIPE !== 'undefined') PIPE.t = 0;             // v1.11: pilihan Nama RM di Pipeline disegarkan (status / peran berubah)
     };
+  },
+  /**
+   * v1.12 (NV-1): kode aktivasi sekali pakai — hanya ditampilkan SEKALI di sini (tidak disimpan di browser / server
+   * dalam bentuk terbaca). Klik di luar jendela tidak menutupnya agar kode tidak hilang tanpa sengaja.
+   */
+  tampilKode(u, d, judul) {
+    const { esc, ic } = U;
+    const sampai = d.berlakuSampai ? U.tglJam(d.berlakuSampai) : '';
+    const m = U.modal({
+      title: (judul || 'Kode aktivasi') + ' — ' + u.npp, size: 'md',
+      body: `<div class="kode-akt">
+          <p>Kode aktivasi untuk <b>${esc(u.nama || u.npp)}</b> (NPP <span class="idtag tnum">${esc(u.npp)}</span>):</p>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0">
+            <code id="kodeAkt" style="font-size:26px;font-weight:800;letter-spacing:3px;padding:10px 16px;border-radius:10px;background:var(--soft2);user-select:all">${esc(d.kodeAktivasi)}</code>
+            <button class="btn btn-secondary btn-sm" data-x="salin">${ic('copy', 15)} Salin</button></div>
+          <ul class="sandi-aturan"><li>${ic('clock', 13)}<span>Berlaku <b>${esc(d.berlakuJam || 24)} jam</b>${sampai ? ` — sampai <b>${esc(sampai)}</b>` : ''}</span></li>
+            <li>${ic('key', 13)}<span><b>Sekali pakai</b>: pengguna masuk dengan NPP + kode ini di kolom kata sandi, lalu wajib membuat sandi baru & memindai QR authenticator.</span></li>
+            <li>${ic('user', 13)}<span>Huruf besar/kecil & tanda hubung boleh diabaikan saat mengetik.</span></li></ul>
+          <div class="alert alert-warn sm">${ic('alertc', 15)}<div><b>Kode hanya tampil sekali.</b> Sampaikan langsung ke pengguna (jangan di grup). Bila hilang atau kedaluwarsa, buat kode baru lewat <b>Reset akses → Reset sandi & 2FA</b>.</div></div></div>`,
+      footer: `<button class="btn btn-primary" data-x="ok">${ic('check', 16)} Sudah saya catat</button>`
+    });
+    const scrim = m.el.parentNode && m.el.parentNode.querySelector('.modal-scrim');
+    if (scrim) scrim.onclick = null;
+    m.el.querySelector('[data-x="salin"]').onclick = () => U.salin(d.kodeAktivasi);
+    m.el.querySelector('[data-x="ok"]').onclick = m.close;
   },
   async simpanPeran(d) {
     const r = await Api.call('peran.simpan', { peran: d });
@@ -1565,17 +1592,31 @@ Pages.pengguna = {
       const m = U.modal({
         title: 'Reset akses ' + u.npp + ' — ' + u.nama, size: 'md',
         body: `<div class="opts">
-          <button class="opt" data-m="semua">${ic('key', 20)}<span><b>Reset sandi & 2FA</b><small>Sandi kembali = NPP, wajib ganti sandi & scan QR baru. Untuk lupa sandi.</small></span></button>
+          <button class="opt" data-m="semua">${ic('key', 20)}<span><b>Reset sandi & 2FA</b><small>Membuat kode aktivasi baru (sekali pakai, 24 jam, tampil sekali); pengguna wajib membuat sandi baru & scan QR baru. Untuk lupa sandi atau akun yang belum aktivasi.</small></span></button>
           <button class="opt" data-m="2fa">${ic('phonem', 20)}<span><b>Reset 2FA saja</b><small>Sandi tetap; QR authenticator baru muncul saat login. Untuk ganti/hilang HP.</small></span></button>
-          <button class="opt" data-m="buka" ${u.keamanan === 'Terkunci' || u.keamanan === 'Diblokir' ? '' : 'disabled'}>${ic('lock', 20)}<span><b>Buka kunci / blokir akun</b><small>Salah 5× → dikunci 15 menit, 7× → 30 menit, 10× → diblokir (hanya Super Admin yang dapat membuka). Hitungan salah kembali 0.</small></span></button></div>
+          <button class="opt" data-m="buka" ${u.keamanan === 'Terkunci' || u.keamanan === 'Diblokir' ? '' : 'disabled'}>${ic('lock', 20)}<span><b>Buka kunci akun</b><small>Salah 5× → dikunci 15 menit, 7× → 30 menit, 10× atau lebih → 60 menit (terbuka otomatis). Buka lebih awal; hitungan salah kembali 0.</small></span></button></div>
           <p class="muted sm">Semua sesi aktif pengguna ini akan diakhiri. Tindakan tercatat di Audit_Log.</p>`
       });
       m.el.querySelectorAll('[data-m]').forEach((b) => b.onclick = async () => {
         if (!await U.konfirmasi({ title: 'Konfirmasi reset', body: `Lanjutkan <b>${esc(b.querySelector('b').textContent)}</b> untuk ${esc(u.nama)}?`, ok: 'Ya, reset', bahaya: true })) return;
         const r = await Api.call('user.reset', { npp: u.npp, mode: b.dataset.m });
+        if (r.success && r.data && r.data.kodeAktivasi) { m.close(); Pages.pengguna.muat(); return Pages.pengguna.tampilKode(u, r.data, 'Akses direset'); }   // v1.12
         U.toast(r.message, r.success ? 'ok' : 'err', 6000);
         if (r.success) { m.close(); Pages.pengguna.muat(); }
       });
+    },
+    /** v1.12 (NV-6): hapus pengguna — kredensial, kode aktivasi, kunci & sesinya ikut dicabut. */
+    hapusUser: async (el) => {
+      const { esc } = U;
+      const u = (S.users || []).find((x) => x.npp === el.dataset.npp);
+      if (!u) return;
+      const nb = (S.users || []).filter((x) => x.upliner === u.npp).length;
+      if (!await U.konfirmasi({ title: 'Hapus pengguna?', body: `<b>${esc(u.npp)} — ${esc(u.nama)}</b> akan dihapus dari sheet Pengguna. Kata sandi, authenticator, kode aktivasi & semua sesinya dicabut.${nb ? ` Upliner <b>${U.num(nb)}</b> bawahannya akan dikosongkan.` : ''} Data debitur & pipeline tidak diubah. Tindakan tercatat di Audit_Log.`, ok: 'Ya, hapus', bahaya: true })) return;
+      el.disabled = true;
+      const r = await Api.call('user.hapus', { npp: u.npp });
+      el.disabled = false;
+      U.toast(r.message, r.success ? 'ok' : 'err', 6000);
+      if (r.success) { Pages.pengguna.muat(); if (typeof PIPE !== 'undefined') PIPE.t = 0; }
     }
   }
 };
@@ -1675,13 +1716,13 @@ Pages.pengaturan = {
     const a = k.akun;
     const cek = [
       ...k.berbagi.map((b) => item(!!b.aman, esc(b.jenis) + (b.nama ? ' — ' + esc(b.nama) : ''), b.galat ? esc(b.galat) : b.publik ? '<b>Dibagikan ke siapa saja yang punya link!</b> Ubah berbagi di Google Drive menjadi "Dibatasi".' : b.domain ? 'Dibagikan ke seluruh domain organisasi. Sebaiknya "Dibatasi".' : `Dibatasi • ${U.num(b.editor)} editor, ${U.num(b.pembaca)} pembaca — pastikan hanya orang yang berwenang.`, !b.publik)),
-      item(k.gerbang.aktif, 'Gerbang Cloudflare Worker', k.gerbang.aktif ? 'Aktif — URL Apps Script tidak bisa dipakai langsung; permintaan dibatasi per IP.' : 'Belum aktif. Disarankan: blokir bot, batasi tebak sandi per IP, sembunyikan URL Apps Script.', true),
+      item(k.gerbang.aktif && !k.gerbang.darurat, 'Gerbang Cloudflare Worker (wajib)', k.gerbang.demo ? 'Mode demo tidak memakai Worker. Di server asli, tanpa GATEWAY_SECRET semua permintaan ditolak (gagal-tertutup).' : k.gerbang.darurat ? `<b>Akses langsung darurat terbuka</b> sampai ${esc(U.tglJam(k.gerbang.darurat))} (dibuka dari editor). Tutup lebih awal dengan <code>tutupGerbangDarurat</code> setelah Worker pulih.` : k.gerbang.aktif ? 'Aktif — URL Apps Script tidak bisa dipakai langsung; permintaan dibatasi per IP.' : 'GATEWAY_SECRET belum diisi — server menolak semua permintaan (gagal-tertutup). Pasang gerbang di bawah.', !!k.gerbang.demo),
       item(k.turnstile.aktif, 'Cloudflare Turnstile di halaman masuk', k.turnstile.aktif ? 'Aktif — login wajib lolos verifikasi Cloudflare.' : 'Belum aktif. Menahan robot penebak sandi.', true),
       item(a.superAdmin === 1 && !a.superGanda, 'Super Admin tunggal', a.superGanda ? U.num(a.superGanda) + ' akun tercatat sebagai Super Admin kedua — tidak berlaku. Ubah perannya di Pengguna & Peran.' : U.num(a.superAdmin) + ' akun Super Admin (aplikasi hanya mengizinkan 1).', true),
-      item(!(a.diblokir || []).length, 'Akun diblokir (10× salah)', (a.diblokir || []).length ? U.num(a.diblokir.length) + ' akun diblokir: ' + a.diblokir.map(esc).join(', ') + ' — buka lewat Pengguna & Peran → Reset akses.' : 'Tidak ada akun yang diblokir. Salah 5× → 15 menit, 7× → 30 menit, 10× → diblokir.', true),
+      item(!(a.terkunci || []).length, 'Penguncian salah sandi', (a.terkunci || []).length ? U.num(a.terkunci.length) + ' akun sedang terkunci sementara: ' + a.terkunci.map(esc).join(', ') + ' — terbuka otomatis, atau buka lewat Pengguna & Peran → Reset akses.' : 'Tidak ada akun yang terkunci. Salah 5× → 15 menit, 7× → 30 menit, 10× atau lebih → 60 menit (tanpa blokir permanen, sesi pemilik tidak dicabut).', true),
       item(!(a.sandiLama || []).length, 'Masa berlaku kata sandi (' + (a.sandiHari || 30) + ' hari)', (a.sandiLama || []).length ? U.num(a.sandiLama.length) + ' akun wajib ganti sandi saat login berikutnya: ' + a.sandiLama.map(esc).join(', ') : 'Semua sandi aktif masih berlaku. Sandi lama tidak dapat dipakai ulang.', true),
       item(!a.tanpa2fa.length, 'Authenticator (2FA)', a.tanpa2fa.length ? U.num(a.tanpa2fa.length) + ' akun belum menyelesaikan 2FA: ' + a.tanpa2fa.map(esc).join(', ') : 'Semua akun aktif memakai authenticator.', true),
-      item(!a.kedaluwarsa.length, 'Sandi awal (= NPP)', a.belumAktif.length ? `${U.num(a.belumAktif.length)} akun belum aktivasi (berlaku ${k.aktivasiJam} jam sejak dibuat/direset)${a.kedaluwarsa.length ? '; ' + U.num(a.kedaluwarsa.length) + ' sudah kedaluwarsa: ' + a.kedaluwarsa.map(esc).join(', ') + ' — Reset akses bila masih dipakai' : ''}.` : 'Tidak ada akun yang masih memakai sandi awal.', true),
+      item(!a.kedaluwarsa.length, 'Kode aktivasi (sekali pakai, ' + esc(k.aktivasiJam || 24) + ' jam)', a.belumAktif.length ? `${U.num(a.belumAktif.length)} akun belum aktivasi${a.kedaluwarsa.length ? '; ' + U.num(a.kedaluwarsa.length) + ' tanpa kode yang berlaku: ' + a.kedaluwarsa.map(esc).join(', ') + ' — buat kode lewat Reset akses bila masih dipakai' : ''}.` : 'Semua akun aktif sudah aktivasi.', true),
       item(!(k.wa.mode === 'fonnte' && !k.wa.tokenAda), 'Gateway WhatsApp', k.wa.mode === 'fonnte' ? (k.wa.tokenAda ? 'Mode kirim sungguhan, token tersimpan di Script Properties.' : 'Mode kirim tanpa token!') : 'Mode simulasi.', true),
       item(k.log24.gagalLogin < 20, 'Aktivitas 24 jam', `${U.num(k.log24.gagalLogin)} gagal login, ${U.num(k.log24.ditolak)} akses ditolak (lihat Audit_Log).`, true)
     ];
@@ -1698,10 +1739,9 @@ Pages.pengaturan = {
         <p class="muted">Semua permintaan aplikasi lewat Cloudflare: hanya dari alamat aplikasi Anda, dibatasi per IP, ukuran dibatasi, dan URL Apps Script tersembunyi. Ikuti panduan bagian <b>Cloudflare</b> (berkas <code>worker.js</code>).</p>
         <div class="src-st ${g.lewatSekarang ? 'ok' : ''}">${ic(g.lewatSekarang ? 'ok' : 'info', 18)}<div><b>${g.aktif ? 'Gerbang aktif' : g.rahasiaCocok ? 'Aplikasi sudah lewat Worker — siap diaktifkan' : 'Aplikasi belum lewat Worker'}</b><small>${g.lewatSekarang ? 'Permintaan ini lewat Cloudflare' + (g.ip ? ' • IP ' + esc(g.ip) : '') + (g.negara ? ' • ' + esc(g.negara) : '') : 'GAS_URL di js/config.js masih menunjuk langsung ke Apps Script.'}</small></div></div>
         ${g.aktif ? '' : `<ol class="kam-steps"><li>Buat rahasia acak: <button class="btn btn-secondary btn-sm" data-act="gwAcak">${ic('dice', 14)} Buat rahasia</button> lalu salin.</li><li>Pasang <code>worker.js</code> di Cloudflare; isi variabel <code>GAS_URL</code>, <code>ALLOWED_ORIGINS</code>, dan secret <code>GATEWAY_SECRET</code> (rahasia di atas).</li><li>Ganti <code>GAS_URL</code> di <code>js/config.js</code> ke alamat Worker, push, muat ulang aplikasi.</li><li>Tempel rahasia yang sama di bawah → <b>Aktifkan gerbang</b>.</li></ol>`}
-        <div class="row-g">${g.aktif ? '' : `<input id="gwSecret" type="password" class="grow" placeholder="Rahasia gerbang (≥ 32 karakter)" autocomplete="off"><button class="btn btn-primary" data-act="gwAktif">${ic('lock', 16)} Aktifkan gerbang</button>`}${g.aktif ? `<button class="btn btn-danger-soft" data-act="gwOff">Matikan gerbang</button>` : ''}</div>
-        <p class="muted sm">${ic('info', 13)} Darurat (Worker bermasalah): jalankan <code>matikanGerbang</code> dari editor Apps Script, lalu kembalikan GAS_URL ke URL /exec dan tambahkan kembali <code>https://script.google.com https://script.googleusercontent.com</code> di <code>connect-src</code> (CSP) pada <code>index.html</code>.</p></div>
-      <div class="card pad-l"><h3>${ic('key', 18)} Masa berlaku sandi awal</h3><p class="muted">Sandi awal (= NPP) hanya berlaku sekian jam sejak akun dibuat atau direset. Setelah itu wajib Reset akses — mencegah orang lain mengaktifkan akun yang belum dipakai.</p>
-        <div class="row-g"><input id="aktJam" type="number" min="1" max="720" value="${esc(k.aktivasiJam)}" style="max-width:120px"><span class="muted">jam</span><button class="btn btn-primary" data-act="aktSimpan">${ic('check', 16)} Simpan</button></div></div>`;
+        <div class="row-g">${g.aktif ? '' : `<input id="gwSecret" type="password" class="grow" placeholder="Rahasia gerbang (≥ 32 karakter)" autocomplete="off"><button class="btn btn-primary" data-act="gwAktif">${ic('lock', 16)} Aktifkan gerbang</button>`}</div>
+        <p class="muted sm">${ic('info', 13)} v1.12: gerbang <b>wajib</b> dan tidak dapat dimatikan dari aplikasi — tanpa <code>GATEWAY_SECRET</code> server menolak semua permintaan. Darurat (Worker bermasalah): jalankan <code>matikanGerbang</code> dari editor Apps Script → akses langsung dibuka sementara 2 jam lalu tertutup otomatis (tutup lebih awal: <code>tutupGerbangDarurat</code>). Selama itu kembalikan GAS_URL ke URL /exec dan tambahkan kembali <code>https://script.google.com https://script.googleusercontent.com</code> di <code>connect-src</code> (CSP) pada <code>index.html</code>.</p></div>
+      <div class="card pad-l"><h3>${ic('key', 18)} Kode aktivasi</h3><p class="muted">Akun baru & akun yang direset tidak lagi memakai NPP sebagai sandi awal. Aplikasi membuat <b>kode aktivasi acak</b> (format XXXXX-XXXXX) yang <b>sekali pakai</b>, berlaku <b>${esc(k.aktivasiJam || 24)} jam</b>, disimpan hanya sebagai hash, dan tampil <b>sekali</b> kepada Super Admin saat Tambah Pengguna / Reset akses.</p></div>`;
   },
   async muat() {
     const r = await Api.call('setting.get', {});
@@ -1717,7 +1757,7 @@ Pages.pengaturan = {
     return `<div class="card pad-l"><div class="prof-card"><span class="avatar lg">${esc(U.inisial(S.me.nama))}</span><div><h3>${esc(S.me.nama)}</h3><p class="muted">NPP ${esc(S.me.npp)} • ${esc(App.labelPeran(S.me.peran))}${S.me.email ? ' • ' + esc(S.me.email) : ''}</p>
       <div class="row-g sm"><span class="pill pill-pos">${ic('phonem', 12)} 2FA Microsoft Authenticator aktif</span>${exp ? `<span class="pill pill-grey">${ic('clock', 12)} Sesi berakhir ${U.tglJam(exp)}</span>` : ''}</div></div></div></div>
       <div class="card pad-l"><h3>Ubah kata sandi</h3><p class="muted">Demi keamanan, perubahan sandi memerlukan kode authenticator dan akan mengakhiri sesi di perangkat lain.</p>
-        <ul class="sandi-aturan"><li>${ic('clock', 13)} Berlaku <b>30 hari</b>, setelah itu wajib membuat sandi baru${this.sandiHari !== undefined && this.sandiHari !== null ? ` — <b class="${this.sandiHari <= 7 ? 'warn' : 'pos'}">sisa ${U.num(this.sandiHari)} hari</b>` : ''}</li><li>${ic('ban', 13)} Tidak boleh sama dengan sandi yang pernah dipakai</li><li>${ic('user', 13)} Tidak boleh mengandung NPP login Anda</li><li>${ic('lock', 13)} Salah 5× dikunci 15 menit, 7× 30 menit, 10× diblokir (dibuka Super Admin)</li></ul>
+        <ul class="sandi-aturan"><li>${ic('clock', 13)} Berlaku <b>30 hari</b>, setelah itu wajib membuat sandi baru${this.sandiHari !== undefined && this.sandiHari !== null ? ` — <b class="${this.sandiHari <= 7 ? 'warn' : 'pos'}">sisa ${U.num(this.sandiHari)} hari</b>` : ''}</li><li>${ic('ban', 13)} Tidak boleh sama dengan sandi yang pernah dipakai</li><li>${ic('user', 13)} Tidak boleh mengandung NPP login Anda</li><li>${ic('lock', 13)} Salah 5× dikunci 15 menit, 7× 30 menit, 10× atau lebih 60 menit</li><li>${ic('clock', 13)} Sandi kedaluwarsa: masukkan kode authenticator dulu, lalu buat sandi baru</li></ul>
         <form id="fUbah" class="form-g" novalidate autocomplete="off">
           <label class="fld"><span>Kata sandi saat ini</span><input type="password" id="pLama" autocomplete="current-password"></label>
           <label class="fld"><span>Kata sandi baru</span><input type="password" id="pBaru" autocomplete="new-password" placeholder="Min. 8 karakter, huruf + angka"></label>
@@ -2271,14 +2311,5 @@ Pages.pengaturan = {
       if (!r.success) return U.toast(r.message, 'err', 9000);
       U.toast(r.message, 'ok', 6000); Pages.pengaturan.kam = null; App.render({ tetap: true });
     },
-    gwOff: async () => {
-      if (!(await U.konfirmasi({ title: 'Matikan gerbang Cloudflare?', body: 'URL Apps Script kembali bisa dipanggil langsung (tanpa pembatasan per IP).', ok: 'Matikan', bahaya: true }))) return;
-      const r = await Api.call('keamanan.simpan', { aksi: 'gerbangOff' });
-      U.toast(r.message, r.success ? 'ok' : 'err'); Pages.pengaturan.kam = null; App.render({ tetap: true });
-    },
-    aktSimpan: async () => {
-      const r = await Api.call('keamanan.simpan', { aksi: 'aktivasi', jam: document.getElementById('aktJam').value });
-      U.toast(r.message, r.success ? 'ok' : 'err'); if (r.success) { Pages.pengaturan.kam = null; App.render({ tetap: true }); }
-    }
   }
 };
