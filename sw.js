@@ -5,16 +5,31 @@
    - Panggilan ke Google Apps Script TIDAK PERNAH di-cache (data rahasia & selalu terbaru).
    - Naikkan VERSI setiap kali merilis perubahan frontend.
    ========================================================================== */
-const VERSI = 'finsight-v1.13.1';
-const ASET = ['./', './index.html', './css/style.css?v=1.13.1', './js/config.js?v=1.13.1', './js/icons.js?v=1.13.1', './js/util.js?v=1.13.1',
-  './js/api.js?v=1.13.1', './js/qr.js?v=1.13.1', './js/xlsx.js?v=1.13.1', './js/charts.js?v=1.13.1', './js/laporan.js?v=1.13.1', './js/auth.js?v=1.13.1', './js/pages.js?v=1.13.1', './js/surat.js?v=1.13.1', './js/pak.js?v=1.13.1', './js/pakui.js?v=1.13.1', './js/akses.js?v=1.13.1', './js/xlkur-data.js?v=1.13.1', './js/xlkur.js?v=1.13.1', './js/analisa.js?v=1.13.1', './js/pipeline.js?v=1.13.1',
-  './js/app.js?v=1.13.1', './manifest.json', './icons/icon-192.png', './icons/icon-512.png', './icons/favicon.svg'];
+const VERSI = 'finsight-v1.13.2';
+const ASET = ['./', './index.html', './css/style.css?v=1.13.2', './js/config.js?v=1.13.2', './js/icons.js?v=1.13.2', './js/util.js?v=1.13.2',
+  './js/api.js?v=1.13.2', './js/qr.js?v=1.13.2', './js/xlsx.js?v=1.13.2', './js/charts.js?v=1.13.2', './js/laporan.js?v=1.13.2', './js/auth.js?v=1.13.2', './js/pages.js?v=1.13.2', './js/surat.js?v=1.13.2', './js/pak.js?v=1.13.2', './js/pakui.js?v=1.13.2', './js/akses.js?v=1.13.2', './js/xlkur-data.js?v=1.13.2', './js/xlkur.js?v=1.13.2', './js/analisa.js?v=1.13.2', './js/pipeline.js?v=1.13.2',
+  './js/app.js?v=1.13.2', './manifest.json', './icons/icon-192.png', './icons/icon-512.png', './icons/favicon.svg'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSI).then((c) => c.addAll(ASET)).then(() => self.skipWaiting()));
 });
+// v1.13.2: ikon aplikasi terpasang mengikuti logo halaman login. Halaman menyimpan ikon (PNG) di cache IKON;
+// manifest.json asli tetap sumber semua isian lain — hanya daftar "icons" yang diganti. Tanpa logo kustom → manifest asli.
+const IKON = 'finsight-ikon';
+function manifestMerek(req) {
+  const asli = caches.match(req).then((hit) => {
+    const net = fetch(req).then((res) => { if (res.ok) { const cp = res.clone(); caches.open(VERSI).then((c) => c.put(req, cp)); } return res; }).catch(() => hit);
+    return hit || net;
+  });
+  const ikon = caches.open(IKON).then((c) => c.match(new URL('./ikon-merek.json', self.location.href).href)).then((r) => (r ? r.json() : null)).catch(() => null);
+  return Promise.all([asli, ikon]).then(([res, d]) => {
+    if (!res || !res.ok || !d || !Array.isArray(d.icons) || !d.icons.length) return res;
+    return res.clone().json().then((m) => { m.icons = d.icons; return new Response(JSON.stringify(m), { headers: { 'Content-Type': 'application/manifest+json' } }); }).catch(() => res);
+  });
+}
+
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VERSI).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VERSI && k !== IKON).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', (e) => {
   const req = e.request;
@@ -23,6 +38,7 @@ self.addEventListener('fetch', (e) => {
   if (/script\.google(usercontent)?\.com$/.test(url.hostname)) return; // API GAS: jangan di-cache
   const font = /fonts\.(googleapis|gstatic)\.com$/.test(url.hostname);
   if (url.origin !== location.origin && !font) return;
+  if (!font && url.pathname.endsWith('/manifest.json')) { e.respondWith(manifestMerek(req)); return; }   // v1.13.2
   if (url.pathname.endsWith('/js/config.js') || req.mode === 'navigate') {
     // network-first: konfigurasi & halaman selalu yang terbaru bila online
     e.respondWith(fetch(req).then((res) => { if (res.ok) { const cp = res.clone(); caches.open(VERSI).then((c) => c.put(req, cp)); } return res; })

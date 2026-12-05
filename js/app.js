@@ -192,7 +192,7 @@ const SEG = (() => {
 // ============================================================================
 //  APLIKASI
 // ============================================================================
-const VERSI_APP = '1.13.1';   // versi frontend (config.js milik Anda tidak perlu diubah)
+const VERSI_APP = '1.13.2';   // versi frontend (config.js milik Anda tidak perlu diubah)
 const App = (() => {
   const { $, $$, esc, ic } = U;
   let halaman = 'dashboard';
@@ -394,8 +394,65 @@ const App = (() => {
     const ikon = logoValid(b.logo) ? b.logo : (logoValid(b.ll) ? b.ll : '');
     const t = ikon ? (ikon.match(/^data:(image\/[a-z+]+)/) || [])[1] || 'image/png' : '';
     ganti('link[rel="icon"]', ikon, t);
-    ganti('link[rel="apple-touch-icon"]', ikon);
     if (b.nama) document.title = document.title.replace(/^[^—|-]*?(?=\s[—|-]\s|$)/, b.nama);
+    pasangIkonPwa(b);                                                     // v1.13.2: ikon aplikasi terpasang (PWA & iOS)
+  }
+
+  // ---------- v1.13.2: ikon aplikasi terpasang (PWA) mengikuti logo halaman login ----------
+  // Ikon PNG dibuat di perangkat dari logo login (kosong = logo aplikasi), disimpan di Cache Storage "finsight-ikon",
+  // lalu sw.js mengganti daftar "icons" di manifest.json. Tanpa logo kustom → ikon bawaan di folder icons/.
+  const IKON_CACHE = 'finsight-ikon';
+  const ikonUrl = () => new URL('./ikon-merek.json', location.href).href;
+  let _ikonK = null;
+  function sidikLogo(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + '.' + s.length; }
+  /** Buang tepi transparan/putih agar logo memenuhi ikon. */
+  function potongLogo(img) {
+    const w = img.naturalWidth, h = img.naturalHeight, c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+    let t = h, bw = -1, l = w, r = -1;
+    try {
+      const d = g.getImageData(0, 0, w, h).data;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        if (d[i + 3] >= 20 && !(d[i] > 242 && d[i + 1] > 242 && d[i + 2] > 242)) { if (y < t) t = y; if (y > bw) bw = y; if (x < l) l = x; if (x > r) r = x; }
+      }
+    } catch (e) { bw = -1; }
+    return bw < 0 ? { c, x: 0, y: 0, w, h } : { c, x: l, y: t, w: r - l + 1, h: bw - t + 1 };
+  }
+  /** Gambar logo di tengah kanvas persegi n×n; isi = porsi sisi yang dipakai logo; latar opsional. */
+  function gambarIkon(p, n, isi, latar) {
+    const c = document.createElement('canvas'); c.width = c.height = n;
+    const g = c.getContext('2d');
+    if (latar) { g.fillStyle = latar; g.fillRect(0, 0, n, n); }
+    const s = Math.min(n * isi / p.w, n * isi / p.h), w = p.w * s, h = p.h * s;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(p.c, p.x, p.y, p.w, p.h, (n - w) / 2, (n - h) / 2, w, h);
+    return c.toDataURL('image/png');
+  }
+  async function pasangIkonPwa(b) {
+    const apple = document.querySelector('link[rel="apple-touch-icon"]');
+    try {
+      const src = logoValid(b.ll) ? b.ll : (logoValid(b.logo) ? b.logo : '');
+      const k = src ? sidikLogo(src) : '';
+      if (k === _ikonK) return;
+      _ikonK = k;
+      if (apple && !apple.dataset.asli) apple.dataset.asli = apple.getAttribute('href');
+      const c = 'caches' in window ? await caches.open(IKON_CACHE).catch(() => null) : null;
+      if (!src) { if (apple) apple.setAttribute('href', apple.dataset.asli); if (c) await c.delete(ikonUrl()); return; }
+      let d = null;
+      if (c) { const r = await c.match(ikonUrl()); if (r) d = await r.json().catch(() => null); }
+      if (!d || d.k !== k || !Array.isArray(d.icons)) {
+        const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
+        const p = potongLogo(img);
+        d = { k, apple: gambarIkon(p, 180, 0.8, '#ffffff'), icons: [
+          { src: gambarIkon(p, 192, 0.88), sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: gambarIkon(p, 512, 0.88), sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: gambarIkon(p, 512, 0.6, '#ffffff'), sizes: '512x512', type: 'image/png', purpose: 'maskable' }] };
+        if (_ikonK !== k) return;                                          // logo sudah berganti lagi
+        if (c) await c.put(ikonUrl(), new Response(JSON.stringify(d), { headers: { 'Content-Type': 'application/json' } }));
+      }
+      if (apple && _ikonK === k) apple.setAttribute('href', d.apple);
+    } catch (e) { _ikonK = null; /* gagal membuat ikon → ikon bawaan tetap dipakai */ }
   }
 
   function shell() {

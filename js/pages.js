@@ -1823,7 +1823,7 @@ Pages.pengaturan = {
         <div class="form-g">
           <div class="fld"><span>Logo yang dipakai: <b>${L.ll ? 'logo khusus halaman login' : 'sama dengan logo aplikasi'}</b></span>
             <div class="row-g"><input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" data-act="loginFile" id="loginFile" aria-label="Unggah logo khusus halaman login">${L.ll ? `<button type="button" class="btn btn-secondary btn-sm" data-act="loginPakaiApp">${ic('undo', 14)} Pakai logo aplikasi</button>` : ''}</div>
-            <small class="muted">Opsional. Unggah untuk memakai logo berbeda di halaman masuk; kosongkan dengan <b>Pakai logo aplikasi</b>.</small></div>
+            <small class="muted">Opsional. Unggah untuk memakai logo berbeda di halaman masuk; kosongkan dengan <b>Pakai logo aplikasi</b>. Logo halaman login juga menjadi <b>ikon aplikasi</b> saat FinSight dipasang (Instal / Tambahkan ke Layar Utama) di HP atau desktop.</small></div>
           <label class="fld"><span>Ukuran logo login: <b class="tnum" id="loginUkTx">${L.lu} px</b></span><input type="range" min="48" max="160" step="2" value="${L.lu}" data-act="loginUk" id="loginUk"><small class="muted">Tinggi logo di halaman login (48–160 piksel). Disarankan 88–120 px.</small></label>
           <label class="chk"><input type="checkbox" data-act="loginTeks" ${L.lt ? 'checked' : ''}><span>Tampilkan nama aplikasi (${esc(b.nama)}) & subjudul (${esc(b.sub)}) di halaman login</span></label>
         </div>

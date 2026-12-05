@@ -1,6 +1,38 @@
-# Panduan Instalasi FinSight v1.13.1
+# Panduan Instalasi FinSight v1.13.2
 
 Monitoring Portofolio Kredit & Penagihan — Google Apps Script (backend REST API) + frontend PWA (GitHub Pages / Vercel) + Cloudflare Worker (wajib sejak v1.12) & Turnstile (opsional, disarankan)
+
+---
+
+## 🩹 Perbaikan v1.13.2 (frontend saja, dari v1.13.1)
+
+**Yang berubah:** ikon aplikasi yang **dipasang** di HP atau desktop (Instal / *Tambahkan ke Layar Utama*) kini **mengikuti logo halaman login**.
+
+| # | Perubahan |
+|---|---|
+| 1 | Ikon aplikasi terpasang = **logo halaman login** → bila kosong, **logo aplikasi** → bila keduanya kosong, ikon bawaan FinSight. |
+| 2 | Ikon dibuat otomatis di perangkat (PNG 192 & 512 px, plus versi *maskable* berlatar putih untuk Android dan 180 px untuk iPhone/iPad). Tepi kosong logo dipangkas agar logo memenuhi ikon. |
+| 3 | `sw.js` mengganti **hanya daftar ikon** di `manifest.json`. Isian lain (nama, warna, alamat mulai) tetap dari `manifest.json`. Ikon disimpan di cache peramban `finsight-ikon` yang tidak ikut terhapus saat versi naik. |
+| 4 | Ikon tab browser tetap seperti v1.13.1 (logo aplikasi, atau logo login bila logo aplikasi kosong). |
+| 5 | Teks bantuan di **Pengaturan → Logo Aplikasi → Logo halaman login** menyebutkan bahwa logo ini juga menjadi ikon aplikasi. Versi frontend & cache service worker naik ke **1.13.2**. |
+
+Backend, Cloudflare Worker, sheet/kolom, Properti skrip, `manifest.json`, berkas di folder `icons/`, dan `js/config.js` **tidak berubah**. Tidak perlu `clasp push` atau deploy Apps Script.
+
+**Langkah pasang** — berkas berubah: `index.html`, `sw.js`, `js/app.js`, `js/auth.js`, `js/pages.js`, `PANDUAN-INSTALASI.md` (daftar ini sudah mencakup v1.13.1; aman dipakai walau v1.13.1 belum di-push).
+
+1. Di PowerShell (folder repository frontend):
+   ```powershell
+   git add index.html sw.js js/app.js js/auth.js js/pages.js PANDUAN-INSTALASI.md
+   git commit -m "FinSight v1.13.2 - ikon aplikasi terpasang ikut logo halaman login"
+   git push
+   ```
+2. Tunggu Vercel **Ready** → buka **https://finsightbbjba.vercel.app/sw.js** harus tertulis `finsight-v1.13.2` → buka aplikasi → **Ctrl+Shift+R** → footer **v1.13.2**.
+3. Buka halaman masuk **sekali lagi** (muat ulang) agar ikon dibuat, lalu pasang aplikasinya: Chrome/Edge desktop → ikon **Instal** di bilah alamat; Android Chrome → menu ⋮ → **Instal aplikasi**; iPhone Safari → **Bagikan → Tambahkan ke Layar Utama**.
+
+> **Perangkat yang sudah memasang FinSight sebelumnya**
+> - **Chrome/Edge desktop & Android:** browser memperbarui ikon sendiri dalam beberapa hari setelah aplikasi dibuka (kadang meminta konfirmasi *perbarui aplikasi*). Untuk hasil langsung: hapus aplikasi lalu pasang ulang.
+> - **iPhone/iPad:** iOS tidak pernah memperbarui ikon yang sudah ada. Hapus ikon dari layar utama, buka FinSight di Safari, lalu **Tambahkan ke Layar Utama** lagi.
+> - Setelah Super Admin mengganti logo login, ikon baru berlaku untuk pemasangan berikutnya di tiap perangkat (perangkat perlu membuka halaman masuk sekali agar logo terbaru terunduh).
 
 ---
 
@@ -26,7 +58,7 @@ Backend, Cloudflare Worker, sheet/kolom, Properti skrip, dan `js/config.js` **ti
    ```
 2. Tunggu Vercel **Ready** → buka **https://finsightbbjba.vercel.app/sw.js** harus tertulis `finsight-v1.13.1` → buka aplikasi → **Ctrl+Shift+R** → footer **v1.13.1**.
 
-> **Catatan:** ikon aplikasi yang **terpasang di layar utama HP/desktop** (PWA) adalah berkas tetap di folder `icons/` dan tidak berubah dari menu logo. Untuk menggantinya, ganti berkas `icons/icon-192.png`, `icons/icon-512.png`, dan `icons/icon-maskable-512.png` di repository, lalu pasang ulang aplikasinya.
+> **Catatan:** sejak **v1.13.2**, ikon aplikasi yang **terpasang di layar utama HP/desktop** (PWA) mengikuti logo halaman login (lihat bagian v1.13.2 di atas). Berkas di folder `icons/` hanya dipakai bila belum ada logo kustom.
 
 ---
 
@@ -1029,7 +1061,7 @@ Sheet `Debitur` gaya lama (1 sheet campuran) tetap bisa dipakai: centang *Debitu
 
 **Logo aplikasi (Super Admin):** Pengaturan → **Logo Aplikasi** → unggah PNG/JPG/WEBP/SVG → geser **Ukuran logo** → **Simpan logo**. Gambar otomatis diperkecil dan disimpan di sheet Pengaturan (`LOGO_DATA`), lalu tampil di sidebar, bilah atas HP, halaman masuk, ikon tab browser (sejak v1.13.1 juga di halaman masuk; bila logo aplikasi kosong, ikon tab memakai logo halaman login), dan kop laporan Excel/PDF/Cetak semua pengguna. **Logo bawaan** mengembalikan logo FinSight.
 
-**Logo halaman login (v1.13, opsional):** di tab yang sama, bagian **Logo halaman login** → pilih berkas → **Simpan logo**. Halaman masuk lalu memakai logo itu (disimpan di baris `LOGIN_LOGO_DATA`), sedangkan bagian lain tetap memakai logo aplikasi. **Pakai logo aplikasi** → **Simpan logo** mengembalikan halaman masuk ke logo aplikasi. Ukuran logo login dan tampil/sembunyi nama & subjudul diatur di bagian yang sama.
+**Logo halaman login (v1.13, opsional):** di tab yang sama, bagian **Logo halaman login** → pilih berkas → **Simpan logo**. Halaman masuk lalu memakai logo itu (disimpan di baris `LOGIN_LOGO_DATA`), sedangkan bagian lain tetap memakai logo aplikasi. **Pakai logo aplikasi** → **Simpan logo** mengembalikan halaman masuk ke logo aplikasi. Sejak v1.13.2 logo halaman login (atau logo aplikasi bila kosong) juga menjadi **ikon aplikasi** saat FinSight dipasang di HP/desktop. Ukuran logo login dan tampil/sembunyi nama & subjudul diatur di bagian yang sama.
 
 **Login berikutnya:** NPP + kata sandi → kode 6 digit dari aplikasi authenticator.
 
