@@ -1,6 +1,32 @@
-# Panduan Instalasi FinSight v1.13.0
+# Panduan Instalasi FinSight v1.13.1
 
 Monitoring Portofolio Kredit & Penagihan — Google Apps Script (backend REST API) + frontend PWA (GitHub Pages / Vercel) + Cloudflare Worker (wajib sejak v1.12) & Turnstile (opsional, disarankan)
+
+---
+
+## 🩹 Perbaikan v1.13.1 (frontend saja, dari v1.13.0)
+
+**Masalah:** ikon di tab browser (favicon) di **halaman masuk** masih logo bawaan FinSight walaupun logo sudah diganti. Sebelumnya ikon tab baru ikut logo **setelah** pengguna masuk.
+
+| # | Perubahan |
+|---|---|
+| 1 | Ikon tab browser kini ikut logo **juga di halaman masuk** (langsung dari logo tersimpan di perangkat, lalu diperbarui dari server). |
+| 2 | Urutan ikon tab: **logo aplikasi** → bila kosong, **logo halaman login** → bila keduanya kosong, ikon bawaan FinSight. |
+| 3 | Versi frontend & cache service worker naik ke **1.13.1** (`?v=` di `index.html` dan `sw.js`). |
+
+Backend, Cloudflare Worker, sheet/kolom, Properti skrip, dan `js/config.js` **tidak berubah**. Tidak perlu `clasp push` atau deploy Apps Script.
+
+**Langkah pasang** — berkas berubah: `index.html`, `sw.js`, `js/app.js`, `js/auth.js`, `PANDUAN-INSTALASI.md`.
+
+1. Di PowerShell (folder repository frontend):
+   ```powershell
+   git add index.html sw.js js/app.js js/auth.js PANDUAN-INSTALASI.md
+   git commit -m "FinSight v1.13.1 - ikon tab ikut logo di halaman masuk"
+   git push
+   ```
+2. Tunggu Vercel **Ready** → buka **https://finsightbbjba.vercel.app/sw.js** harus tertulis `finsight-v1.13.1` → buka aplikasi → **Ctrl+Shift+R** → footer **v1.13.1**.
+
+> **Catatan:** ikon aplikasi yang **terpasang di layar utama HP/desktop** (PWA) adalah berkas tetap di folder `icons/` dan tidak berubah dari menu logo. Untuk menggantinya, ganti berkas `icons/icon-192.png`, `icons/icon-512.png`, dan `icons/icon-maskable-512.png` di repository, lalu pasang ulang aplikasinya.
 
 ---
 
@@ -1001,7 +1027,7 @@ Sheet `Debitur` gaya lama (1 sheet campuran) tetap bisa dipakai: centang *Debitu
 
 **Keluar otomatis:** bila 5 menit tidak ada aktivitas (klik, ketik, gulir, gerak mouse), aplikasi menampilkan peringatan 30 detik lalu keluar sendiri. Sejak v1.11.1 sesi berlaku **per tab**: menutup tab atau browser langsung mengakhiri sesi di perangkat itu, dan token serta data debitur ikut terhapus dari browser. Membuka lagi (atau membuka di tab baru) wajib login ulang. Pemeriksaan data otomatis di latar belakang tidak dihitung sebagai aktivitas. Sejak v1.12 **server** juga mengakhiri sesi bila **7 menit** tidak ada permintaan sama sekali, dan tombol **Keluar** mencabut token sesi di server (sama dengan *Keluar dari semua perangkat*).
 
-**Logo aplikasi (Super Admin):** Pengaturan → **Logo Aplikasi** → unggah PNG/JPG/WEBP/SVG → geser **Ukuran logo** → **Simpan logo**. Gambar otomatis diperkecil dan disimpan di sheet Pengaturan (`LOGO_DATA`), lalu tampil di sidebar, bilah atas HP, halaman masuk, ikon tab browser, dan kop laporan Excel/PDF/Cetak semua pengguna. **Logo bawaan** mengembalikan logo FinSight.
+**Logo aplikasi (Super Admin):** Pengaturan → **Logo Aplikasi** → unggah PNG/JPG/WEBP/SVG → geser **Ukuran logo** → **Simpan logo**. Gambar otomatis diperkecil dan disimpan di sheet Pengaturan (`LOGO_DATA`), lalu tampil di sidebar, bilah atas HP, halaman masuk, ikon tab browser (sejak v1.13.1 juga di halaman masuk; bila logo aplikasi kosong, ikon tab memakai logo halaman login), dan kop laporan Excel/PDF/Cetak semua pengguna. **Logo bawaan** mengembalikan logo FinSight.
 
 **Logo halaman login (v1.13, opsional):** di tab yang sama, bagian **Logo halaman login** → pilih berkas → **Simpan logo**. Halaman masuk lalu memakai logo itu (disimpan di baris `LOGIN_LOGO_DATA`), sedangkan bagian lain tetap memakai logo aplikasi. **Pakai logo aplikasi** → **Simpan logo** mengembalikan halaman masuk ke logo aplikasi. Ukuran logo login dan tampil/sembunyi nama & subjudul diatur di bagian yang sama.
 

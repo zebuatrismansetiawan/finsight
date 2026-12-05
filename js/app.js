@@ -192,7 +192,7 @@ const SEG = (() => {
 // ============================================================================
 //  APLIKASI
 // ============================================================================
-const VERSI_APP = '1.13.0';   // versi frontend (config.js milik Anda tidak perlu diubah)
+const VERSI_APP = '1.13.1';   // versi frontend (config.js milik Anda tidak perlu diubah)
 const App = (() => {
   const { $, $$, esc, ic } = U;
   let halaman = 'dashboard';
@@ -386,13 +386,15 @@ const App = (() => {
     return (m[S.me.peran] || []).concat(['pengaturan']);
   }
   const boleh = (p) => !!S.me && aksesKu().includes(RUTE_INDUK[p] || p);
-  /** Pasang logo kustom juga sebagai ikon tab browser (favicon) & ikon pintasan iOS. */
+  /** Pasang logo kustom juga sebagai ikon tab browser (favicon) & ikon pintasan iOS.
+   *  v1.13.1: dipasang juga di halaman masuk; bila logo aplikasi kosong, memakai logo halaman login. */
   function pasangFavicon(b) {
     b = b || brand();
     const ganti = (sel, href, type) => { const el = document.querySelector(sel); if (!el) return; if (!el.dataset.asli) el.dataset.asli = el.getAttribute('href'); el.setAttribute('href', href || el.dataset.asli); if (type !== undefined) { if (href) el.setAttribute('type', type); else el.setAttribute('type', 'image/svg+xml'); } };
-    const t = b.logo ? (b.logo.match(/^data:(image\/[a-z+]+)/) || [])[1] || 'image/png' : '';
-    ganti('link[rel="icon"]', b.logo, t);
-    ganti('link[rel="apple-touch-icon"]', b.logo);
+    const ikon = logoValid(b.logo) ? b.logo : (logoValid(b.ll) ? b.ll : '');
+    const t = ikon ? (ikon.match(/^data:(image\/[a-z+]+)/) || [])[1] || 'image/png' : '';
+    ganti('link[rel="icon"]', ikon, t);
+    ganti('link[rel="apple-touch-icon"]', ikon);
     if (b.nama) document.title = document.title.replace(/^[^—|-]*?(?=\s[—|-]\s|$)/, b.nama);
   }
 

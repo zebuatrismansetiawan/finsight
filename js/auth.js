@@ -132,6 +132,7 @@ const Auth = (() => {
     const tsLama = App.brand().ts || '';
     App.simpanBrand({ nama: r.data.nama || 'FinSight', sub: r.data.sub || 'Business Banking', logo: r.data.logo || '', ukuran: Number(r.data.ukuran) || 34, teks: r.data.teks !== false, ts: r.data.ts || '',
       lt: r.data.lt === true, lu: Number(r.data.lu) || 96, ll: r.data.ll || '' });
+    App.pasangFavicon(App.brand());                                          // v1.13.1: ikon tab ikut logo terbaru
     if ((r.data.ts || '') !== tsLama && st.langkah === 'LOGIN') { render(); return; }      // Turnstile baru diaktifkan/dimatikan
     const el = $('#lgLogo');
     if (el && JSON.stringify(App.brand()) !== lama) { el.className = kelasLogo(); el.innerHTML = logoLogin(); pasangLogoRapat(); }
@@ -250,6 +251,7 @@ const Auth = (() => {
     app.innerHTML = `<div class="login"><div class="lg-shell">${sisi()}<section class="lg-panel"><div class="lg-card"><div class="${kelasLogo()}" id="lgLogo">${logoLogin()}</div>${isi}</div></section></div><p class="lg-foot">© ${new Date().getFullYear()} ${esc(App.brand().nama)} • Akses terbatas untuk pegawai terdaftar</p></div>`;
     pasang();
     jalankanHitungMundur();
+    App.pasangFavicon(App.brand());                                          // v1.13.1: ikon tab di halaman masuk ikut logo
     cekBrand();
     pasangLogoRapat();
   }
