@@ -1,10 +1,72 @@
-# Panduan Instalasi FinSight v1.13.2
+# Panduan Instalasi FinSight v1.14.0
 
 Monitoring Portofolio Kredit & Penagihan — Google Apps Script (backend REST API) + frontend PWA (GitHub Pages / Vercel) + Cloudflare Worker (wajib sejak v1.12) & Turnstile (opsional, disarankan)
 
 ---
 
-## 🩹 Perbaikan v1.13.2 (frontend saja, dari v1.13.1)
+## ⬆️ Upgrade ke v1.14.0 (dari v1.13.2)
+
+Data debitur, sheet & kolom lama, akun, kata sandi, authenticator, token Fonnte, logo, URL `/exec`, **Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` tidak berubah.** Pengguna **tidak** perlu login ulang. Fitur lain di luar daftar di bawah tidak diubah.
+
+**Yang berubah di v1.14.0**
+
+| # | Perubahan |
+|---|---|
+| 1 | **Navigasi bawah HP** diganti bentuk **pil melayang** di tengah bawah layar: menu yang sedang dibuka tampil **ikon + nama** (memanjang halus), menu lain **ikon saja**. Isinya tetap: Dashboard, Debitur, Kualitas, Penagihan, Menu (titik merah Penagihan tetap ada). Tampilan desktop tidak berubah. |
+| 2 | **Menu baru Juklak** (di bawah Analisa) berisi **2 folder: Juklak SME & Juklak SBP**, digambar sebagai folder kaca. Klik folder → terbuka & berkas mengipas; klik berkas → PDF dibuka di tab baru. Daftar berkas di bawah folder punya tombol **Buka** & **Unduh**. **Hanya PDF** (maks. **6 MB** per berkas). Semua peran boleh membaca; **unggah, ganti & hapus = Super Admin** (tombol **+** di folder atau **Unggah PDF**). |
+| 3 | **Perbaikan tampilan HP:** Dashboard → kolom *Nama Debitur / Rek* di tabel *Prioritas Tindakan* beku (judul ikut beku & sejajar saat tabel digeser); Dashboard → **Posisi data** & **Semua Produk** sejajar 1 baris; Daftar Debitur → **Posisi data** & **Unduh** sejajar 1 baris (tombol *Sinkronkan* Super Admin di baris bawahnya); submenu Pipeline cukup **SME** & **SBP**; kotak mini dashboard Pipeline SME/SBP **2 kotak per baris**; Pengaturan → **Ubah kata sandi**: daftar aturan rata & tidak bertumpuk. |
+
+**Struktur database baru**
+
+| Lokasi | Tambahan | Keterangan |
+|---|---|---|
+| Spreadsheet database | Sheet baru **`Juklak`** | Kolom: `ID` (JKL-0001…), `Folder` (SME / SBP), `Nama_File`, `Ukuran` (byte), `File_ID` (ID berkas Drive), `Diunggah`, `Oleh` (NPP + nama). **Dibuat otomatis** saat PDF pertama diunggah (atau saat `setupAppEnvironment` dijalankan). Jangan diubah manual |
+| Google Drive (folder FinSight) | Folder **📂 Juklak** → subfolder **SME** & **SBP** | Tempat PDF disimpan, **privat** (tidak dibagikan ke siapa pun). Dibuat otomatis. PDF yang dihapus/diganti dipindah ke **Sampah Drive** (bisa dipulihkan pemilik Drive 30 hari) |
+| Properti skrip | `FOLDER_JUKLAK`, `FOLDER_JUKLAK_SME`, `FOLDER_JUKLAK_SBP` | ID folder di atas. **Diisi otomatis** — tidak perlu diisi manual, bukan rahasia |
+
+Tidak ada kolom baru di sheet lama. Izin Google tidak bertambah (aplikasi sudah memakai Google Drive sejak v1.3 untuk format surat).
+
+**A. Backend (Apps Script)** — berkas berubah: `Kode`, `Data`, dan **berkas baru `Juklak`** (berkas lain **tidak berubah**).
+
+1. Di PowerShell:
+   ```powershell
+   cd "…\finsight-backend\gas"
+   clasp.cmd push
+   ```
+   Pastikan daftar *Pushed* memuat **Juklak.js**. (Atau manual: ganti **seluruh isi** `Kode` & `Data`, lalu **+ → Skrip → beri nama `Juklak`** dan tempel isi `Juklak.js` → Simpan.)
+2. **Deploy → Kelola deployment → ✏️ Edit → Versi: Versi baru → Deploy.** URL `/exec` tetap sama. Tidak perlu menjalankan `setupAppEnvironment`.
+
+**B. Frontend (Vercel / GitHub Pages)** — berkas berubah: `index.html`, `sw.js`, `css/style.css`, `js/app.js`, `js/pages.js`, `js/demo.js`, `js/icons.js`, **berkas baru `js/juklak.js`**, `PANDUAN-INSTALASI.md`.
+
+1. Di PowerShell (folder repository frontend):
+   ```powershell
+   git add index.html sw.js css/style.css js/app.js js/pages.js js/demo.js js/icons.js js/juklak.js PANDUAN-INSTALASI.md
+   git commit -m "FinSight v1.14.0 - Juklak SME/SBP, navigasi bawah baru, perbaikan tampilan HP"
+   git push
+   ```
+2. Tunggu Vercel **Ready** → buka **https://finsightbbjba.vercel.app/sw.js** harus tertulis `finsight-v1.14.0` → buka aplikasi → **Ctrl+Shift+R** → footer **v1.14.0**.
+
+> **Urutan wajib: backend dulu, baru frontend.** Bila frontend tayang lebih dulu, menu Juklak menampilkan pesan *server belum v1.14.0* (fitur lain tetap normal).
+
+**C. Cloudflare Worker** — **tidak berubah** (batas permintaan 9 MB di Worker sudah cukup untuk PDF 6 MB).
+
+**D. Setelah upgrade (Super Admin)**
+
+| # | Tugas | Di mana |
+|---|---|---|
+| 1 | Unggah Juklak pertama | Menu **Juklak** → tombol **+** pada folder **Juklak SME** (atau SBP) → pilih berkas **.pdf** → tunggu notifikasi *Berkas diunggah* |
+| 2 | Cek dari akun RM / PRM | Login akun uji → menu **Juklak** → klik folder → klik berkas (PDF terbuka) → **Unduh** |
+
+> **Catatan v1.14**
+> - **Hanya PDF asli** yang diterima (diperiksa di browser **dan** server): berkas Word/gambar yang namanya diganti `.pdf` ditolak. Simpan dokumen sebagai PDF terlebih dahulu. Batas 6 MB per berkas; bila lebih besar, kompres PDF-nya.
+> - **Nama sama** di folder yang sama → aplikasi menanyakan *Ganti berkas lama?* (berkas lama dipindah ke Sampah Drive). Nama sama di folder berbeda boleh.
+> - **Membuka PDF di HP:** Android biasanya menyimpan PDF ke folder *Download* lalu membukanya dengan aplikasi PDF; iPhone menampilkan PDF langsung. Bila browser memblokir tab baru, PDF otomatis diunduh.
+> - Menu **Juklak** selalu terbuka untuk semua peran (seperti Pengaturan) dan tidak muncul di daftar centang *Peran & Hak Akses Menu*.
+> - Setiap unggah, ganti & hapus tercatat di **Audit_Log** (`UNGGAH_JUKLAK`, `GANTI_JUKLAK`, `HAPUS_JUKLAK`).
+> - **Uji otomatis backend** (repository backend): `node test/v114.test.js` → **47 lulus**; `node test/v113.test.js` → **48 lulus**; `node test/tahap-a.test.js` → **146 lulus**.
+
+<details>
+<summary><b>Riwayat: perbaikan v1.13.2 (frontend saja) — ikon aplikasi terpasang ikut logo halaman login</b></summary>
 
 **Yang berubah:** ikon aplikasi yang **dipasang** di HP atau desktop (Instal / *Tambahkan ke Layar Utama*) kini **mengikuti logo halaman login**.
 
@@ -34,9 +96,10 @@ Backend, Cloudflare Worker, sheet/kolom, Properti skrip, `manifest.json`, berkas
 > - **iPhone/iPad:** iOS tidak pernah memperbarui ikon yang sudah ada. Hapus ikon dari layar utama, buka FinSight di Safari, lalu **Tambahkan ke Layar Utama** lagi.
 > - Setelah Super Admin mengganti logo login, ikon baru berlaku untuk pemasangan berikutnya di tiap perangkat (perangkat perlu membuka halaman masuk sekali agar logo terbaru terunduh).
 
----
+</details>
 
-## 🩹 Perbaikan v1.13.1 (frontend saja, dari v1.13.0)
+<details>
+<summary><b>Riwayat: perbaikan v1.13.1 (frontend saja) — ikon tab browser di halaman masuk</b></summary>
 
 **Masalah:** ikon di tab browser (favicon) di **halaman masuk** masih logo bawaan FinSight walaupun logo sudah diganti. Sebelumnya ikon tab baru ikut logo **setelah** pengguna masuk.
 
@@ -60,9 +123,10 @@ Backend, Cloudflare Worker, sheet/kolom, Properti skrip, dan `js/config.js` **ti
 
 > **Catatan:** sejak **v1.13.2**, ikon aplikasi yang **terpasang di layar utama HP/desktop** (PWA) mengikuti logo halaman login (lihat bagian v1.13.2 di atas). Berkas di folder `icons/` hanya dipakai bila belum ada logo kustom.
 
----
+</details>
 
-## ⬆️ Upgrade ke v1.13.0 (dari v1.12.0)
+<details>
+<summary><b>Riwayat: upgrade ke v1.13.0 — Reset sandi saja & logo halaman login (dari v1.12.0)</b></summary>
 
 Data, sheet & kolom, akun, kata sandi, authenticator, token Fonnte, URL `/exec`, **Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` tidak berubah.** Pengguna **tidak** perlu login ulang. Fitur lain di luar 2 poin di bawah tidak diubah.
 
@@ -118,6 +182,8 @@ Reset sandi saja memakai penyimpanan yang sudah ada (`CRED_<NPP>` & `AKT_<NPP>` 
 > - **Logo halaman login** tidak ikut data awal setiap pengguna (hemat kuota data). Halaman masuk mengambilnya sendiri, dan perangkat menyimpannya untuk tampilan berikutnya.
 > - **Ikon aplikasi yang terpasang di layar utama HP (PWA)** berasal dari berkas `icons/icon-192.png` & `icons/icon-512.png` di repository dan tidak bisa diganti dari menu. Untuk menggantinya, timpa kedua berkas itu (ukuran sama) lalu naikkan versi di `sw.js`.
 > - **Uji otomatis backend** (repository backend): `node test/v113.test.js` → **48 lulus**; `node test/tahap-a.test.js` → **146 lulus**.
+
+</details>
 
 <details>
 <summary><b>Riwayat: upgrade ke v1.12.0 — Keamanan Tahap A (dari v1.11.x)</b></summary>
@@ -1073,7 +1139,7 @@ Sheet `Debitur` gaya lama (1 sheet campuran) tetap bisa dipakai: centang *Debitu
 
 **Upliner & downliner (v1.7):** **✏️ Edit** pengguna → **Upliner (atasan langsung)** — dipilih dari pengguna terdaftar (tanpa dirinya sendiri & bawahannya). Tabel pengguna menampilkan kolom **Upliner** dan jumlah **Downliner**. Peran dengan **Data bawahan (downliner)** (bawaan: Business Banking Manager, SME Credit Risk, Branch Manager) melihat data dirinya + seluruh bawahannya di Dashboard, Kualitas Kredit, Daftar Debitur, Penagihan & Pipeline.
 
-**Peran & menu:** tab **Peran & Hak Akses Menu** — centang menu yang boleh dibuka tiap peran, atau **+ Tambah Peran**. Menu yang tidak dicentang hilang dari sidebar & bottom bar dan ditolak server.
+**Peran & menu:** tab **Peran & Hak Akses Menu** — centang menu yang boleh dibuka tiap peran, atau **+ Tambah Peran**. Menu yang tidak dicentang hilang dari sidebar & bottom bar dan ditolak server. Menu **Juklak** & **Pengaturan** selalu terbuka untuk semua peran (v1.14).
 
 **B. Akses data per peran (v1.5)** — Pengaturan → **Akses Data** (Super Admin):
 
@@ -1315,6 +1381,21 @@ Menu **Pipeline** punya 2 sub halaman. Data tersimpan di sheet `Pipeline`.
 
 **Hak akses:** RM / PRM / ARM hanya mengisi & melihat pipeline **atas namanya sendiri**; peran dengan data bawahan (BBM, Branch Manager, SME Credit Risk) melihat pipeline dirinya & **seluruh bawahannya**; Super Admin melihat semua. Pilihan *Nama RM / PRM/ARM* diambil dari pengguna aktif berperan RM atau PRM/ARM. **Unduh Excel** mengikuti filter (periode, RM, kata kunci).
 
+
+## 6e. Juklak (v1.14)
+
+Menu **Juklak** menyimpan petunjuk pelaksanaan kredit dalam bentuk **PDF** di 2 folder: **Juklak SME** dan **Juklak SBP**.
+
+| Siapa | Dapat |
+|---|---|
+| Semua peran | Membuka folder, membaca PDF (tab baru), mengunduh PDF |
+| Super Admin | + Unggah PDF (tombol **+** di folder / **Unggah PDF**), ganti berkas bernama sama, hapus berkas (ikon 🗑️) |
+
+- **Cara pakai:** klik folder → folder terbuka & berkas mengipas → klik berkas untuk membaca. Klik di luar folder / tekan **Esc** untuk menutup. Daftar lengkap ada di bawah folder (tab *Juklak SME* / *Juklak SBP*).
+- **Penyimpanan:** PDF disimpan **privat** di Google Drive (📂 FinSight → 📂 Juklak → SME / SBP) dan daftarnya di sheet `Juklak`. Berkas hanya dapat diambil lewat aplikasi oleh pengguna yang login — tidak ada tautan publik.
+- **Batas:** PDF saja, maks. 6 MB per berkas, maks. 200 berkas per folder.
+- Lukisan pada folder dibuat langsung di perangkat (tanpa gambar dari internet) sehingga tetap ringan dan aman terhadap CSP.
+
 ---
 
 ## 7. Sinkronisasi hampir real-time & pemicu otomatis
@@ -1400,6 +1481,9 @@ Browser memeriksa versi data setiap 30 detik (Pengaturan → `POLLING_DETIK`, 15
 | Logout (v1.12) | Keluar, lalu pakai lagi token lama (mis. tab lain yang masih terbuka) | Ditolak, kembali ke halaman masuk |
 | Reset sandi saja (v1.13) | Akun ber-2FA → Reset akses → Reset sandi saja → login NPP + kode | Diminta kode authenticator (bukan QR) → buat sandi baru → masuk; sandi lama ditolak; authenticator tetap sama |
 | Logo login (v1.13) | Unggah logo aplikasi & logo halaman login berbeda → Simpan → keluar | Sidebar & laporan memakai logo aplikasi; halaman masuk memakai logo login; *Pakai logo aplikasi* mengembalikannya |
+| Juklak (v1.14) | Super Admin: + pada folder SME → pilih PDF; lalu login RM → Juklak → klik folder → klik berkas | PDF tersimpan di Drive (📂 Juklak/SME) & baris di sheet `Juklak`; RM bisa membuka & mengunduh, tidak melihat tombol + / hapus |
+| Juklak hanya PDF (v1.14) | Unggah gambar / berkas Word yang diganti nama `.pdf`, atau PDF > 6 MB | Ditolak dengan pesan; tidak ada berkas baru |
+| Tampilan HP (v1.14) | HP: Dashboard, Daftar Debitur, Pipeline, Pengaturan → Profil | Posisi data sejajar produk / Unduh; kolom Nama Debitur di tabel Prioritas Tindakan beku; kotak Pipeline 2 per baris; aturan sandi rapi |
 | Daftar Debitur (v1.8) | Daftar Debitur → SME → filter Kol. 1 | 5 kotak: Total Debitur = "Total: N debitur", Total Baki Debet, Lancar, Perhatian, NPL; rapi di HP (2 + 3 kotak) |
 | KUR PMI tanpa filter (v1.8) | Saklar ON, login PRM/ARM 67221 | KUR PMI milik NPP 53221 ikut tampil (dan sebaliknya); produk lain tetap NPP sendiri; saklar OFF → hanya miliknya |
 | Penagihan (v1.8) | Buka menu Penagihan | Tidak ada debitur KUR PMI; filter produk tanpa KUR PMI |
@@ -1409,7 +1493,7 @@ Browser memeriksa versi data setiap 30 detik (Pengaturan → `POLLING_DETIK`, 15
 | Sinkronisasi | Ubah, tambah, hapus baris Debitur | Tampil di web ≤ 60 detik |
 | WA Blast | Nomor tidak valid, opt-out, kirim ganda, 200+ penerima | Dilewati / peringatan / terkirim bertahap |
 | Ekspor | Excel, PDF & Cetak dengan filter aktif | Tampilan sama dengan tabel aplikasi; isi sesuai filter, mencantumkan logo, waktu cetak & nama pengguna; PDF tersimpan di Drive |
-| Responsif | HP, tablet, desktop | Bottom bar mengambang di HP (Kualitas di tengah), kartu Penagihan rapi 1 kolom, tabel bisa digeser |
+| Responsif | HP, tablet, desktop | Navigasi bawah berbentuk pil melayang di HP (menu aktif = ikon + nama), kartu Penagihan rapi 1 kolom, tabel bisa digeser |
 | Kerahasiaan | Lihat Network di DevTools | Tidak ada nomor WA lengkap/token di respons; token sesi dikirim di body |
 
 ---
@@ -1449,6 +1533,10 @@ Browser memeriksa versi data setiap 30 detik (Pengaturan → `POLLING_DETIK`, 15
 | Tombol **Reset sandi saja** abu-abu (v1.13) | Backend masih versi lama | Pasang backend v1.13 (clasp push + Deploy versi baru), muat ulang halaman Pengguna & Peran |
 | Setelah *Reset sandi saja*, pengguna tidak punya kode authenticator (HP hilang) (v1.13) | Pilihan ini mempertahankan authenticator lama | Super Admin → Reset akses → **Reset sandi & 2FA** |
 | Halaman masuk masih menampilkan logo lama (v1.13) | Tampilan tersimpan di perangkat | Muat ulang halaman masuk (Ctrl+Shift+R); logo terbaru diambil otomatis dari server |
+| Menu Juklak: "Server FinSight belum diperbarui ke v1.14.0" (v1.14) | Frontend v1.14 tetapi backend lama / belum *Versi baru* | Lakukan langkah backend v1.14 (pastikan **Juklak.js** ikut ter-push) → Deploy versi baru → muat ulang |
+| "Fitur ini belum terpasang di server" saat membuka Juklak (v1.14) | Berkas `Juklak` belum ada di proyek Apps Script (salin manual) | Tambahkan skrip `Juklak` (isi `Juklak.js`) → Simpan → Deploy versi baru |
+| "Berkas bukan PDF yang valid" (v1.14) | Berkas bukan PDF asli (mis. Word/gambar yang diganti namanya) atau PDF rusak/terpotong | Buka dokumen di Word/Google Docs → Simpan/Unduh sebagai PDF → unggah ulang |
+| PDF Juklak tidak terbuka di tab baru (v1.14) | Browser memblokir pop-up / HP tidak punya penampil PDF di browser | PDF otomatis diunduh — buka dari folder *Download*; atau pakai tombol **Unduh** |
 | Apps Script tidak bisa disimpan: *SyntaxError: Unexpected token 'export'* (berkas `Worker.gs`) | `worker.js` (kode Cloudflare) ikut ditempel ke Apps Script | Di Apps Script: ⋮ di samping `Worker.gs` → **Hapus** → Ctrl+S. `worker.js` dipasang di Cloudflare (Bagian 6b) |
 | "Akses langsung ke server ditolak" | Gerbang aktif, tetapi `GAS_URL` masih ke `/exec` atau rahasia Worker berbeda | Arahkan `GAS_URL` ke Worker / samakan `GATEWAY_SECRET`; darurat: `matikanGerbang` (akses langsung 2 jam, v1.12) |
 | Kotak Turnstile tidak muncul / gagal | Hostname widget tidak cocok | Tambahkan hostname aplikasi di widget Turnstile; darurat: `matikanTurnstile` |

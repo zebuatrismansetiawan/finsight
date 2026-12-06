@@ -5,15 +5,15 @@
    - Panggilan ke Google Apps Script TIDAK PERNAH di-cache (data rahasia & selalu terbaru).
    - Naikkan VERSI setiap kali merilis perubahan frontend.
    ========================================================================== */
-const VERSI = 'finsight-v1.13.2';
-const ASET = ['./', './index.html', './css/style.css?v=1.13.2', './js/config.js?v=1.13.2', './js/icons.js?v=1.13.2', './js/util.js?v=1.13.2',
-  './js/api.js?v=1.13.2', './js/qr.js?v=1.13.2', './js/xlsx.js?v=1.13.2', './js/charts.js?v=1.13.2', './js/laporan.js?v=1.13.2', './js/auth.js?v=1.13.2', './js/pages.js?v=1.13.2', './js/surat.js?v=1.13.2', './js/pak.js?v=1.13.2', './js/pakui.js?v=1.13.2', './js/akses.js?v=1.13.2', './js/xlkur-data.js?v=1.13.2', './js/xlkur.js?v=1.13.2', './js/analisa.js?v=1.13.2', './js/pipeline.js?v=1.13.2',
-  './js/app.js?v=1.13.2', './manifest.json', './icons/icon-192.png', './icons/icon-512.png', './icons/favicon.svg'];
+const VERSI = 'finsight-v1.14.0';
+const ASET = ['./', './index.html', './css/style.css?v=1.14.0', './js/config.js?v=1.14.0', './js/icons.js?v=1.14.0', './js/util.js?v=1.14.0',
+  './js/api.js?v=1.14.0', './js/qr.js?v=1.14.0', './js/xlsx.js?v=1.14.0', './js/charts.js?v=1.14.0', './js/laporan.js?v=1.14.0', './js/auth.js?v=1.14.0', './js/pages.js?v=1.14.0', './js/surat.js?v=1.14.0', './js/pak.js?v=1.14.0', './js/pakui.js?v=1.14.0', './js/akses.js?v=1.14.0', './js/xlkur-data.js?v=1.14.0', './js/xlkur.js?v=1.14.0', './js/analisa.js?v=1.14.0', './js/pipeline.js?v=1.14.0', './js/juklak.js?v=1.14.0',
+  './js/app.js?v=1.14.0', './manifest.json', './icons/icon-192.png', './icons/icon-512.png', './icons/favicon.svg'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSI).then((c) => c.addAll(ASET)).then(() => self.skipWaiting()));
 });
-// v1.13.2: ikon aplikasi terpasang mengikuti logo halaman login. Halaman menyimpan ikon (PNG) di cache IKON;
+// v1.14.0: ikon aplikasi terpasang mengikuti logo halaman login. Halaman menyimpan ikon (PNG) di cache IKON;
 // manifest.json asli tetap sumber semua isian lain — hanya daftar "icons" yang diganti. Tanpa logo kustom → manifest asli.
 const IKON = 'finsight-ikon';
 function manifestMerek(req) {
@@ -38,7 +38,7 @@ self.addEventListener('fetch', (e) => {
   if (/script\.google(usercontent)?\.com$/.test(url.hostname)) return; // API GAS: jangan di-cache
   const font = /fonts\.(googleapis|gstatic)\.com$/.test(url.hostname);
   if (url.origin !== location.origin && !font) return;
-  if (!font && url.pathname.endsWith('/manifest.json')) { e.respondWith(manifestMerek(req)); return; }   // v1.13.2
+  if (!font && url.pathname.endsWith('/manifest.json')) { e.respondWith(manifestMerek(req)); return; }   // v1.14.0
   if (url.pathname.endsWith('/js/config.js') || req.mode === 'navigate') {
     // network-first: konfigurasi & halaman selalu yang terbaru bila online
     e.respondWith(fetch(req).then((res) => { if (res.ok) { const cp = res.clone(); caches.open(VERSI).then((c) => c.put(req, cp)); } return res; })

@@ -295,7 +295,7 @@ window.DemoAPI = (() => {
     berangkat: '2026-12-0' + (i + 3), slik: 'ditemukan riwayat fasilitas kredit di Bank Contoh Outs. Rp. 0,- (lunas) dengan status lancar.', alamat: 'Jl. Contoh No. ' + (i + 1) + ', Kec. Contoh, Kab. Contoh', nopak: 'DEMO/4/KUR PMI/' + String(101 + i) + '/2026', tglpak: '2026-11-17', tglmohon: '2026-11-12', lain: 0 } }));
   const MENU_PERAN = ['dashboard', 'kualitas', 'debitur', 'risiko', 'pipeline', 'blast', 'template', 'log', 'analisa'];
   const peranAkses = () => { try { return JSON.parse(setting.PERAN_AKSES) || {}; } catch (e) { return {}; } };
-  const menuPeran = (p) => (p === 'Admin' ? MENU_PERAN.concat(['pengguna', 'pengaturan']) : (peranAkses()[p] || null) ? peranAkses()[p].concat(['pengaturan']) : []);
+  const menuPeran = (p) => (p === 'Admin' ? MENU_PERAN.concat(['juklak', 'pengguna', 'pengaturan']) : (peranAkses()[p] || null) ? peranAkses()[p].concat(['juklak', 'pengaturan']) : []);   // v1.14: + juklak (semua peran)
   const labelPeran = (p) => (p === 'Admin' ? 'Super Admin' : p);
   const normPt = (v) => String(v || '').toLowerCase().replace(/^\s*p\.?\s*t\.?\s+/, '').replace(/[^a-z0-9]/g, '');
   // 1 akun = 1 perangkat: id sesi terakhir per NPP (disimpan di browser ini)
@@ -409,6 +409,27 @@ window.DemoAPI = (() => {
   const gw = (u) => { const s = statHari(); return { mode: setting.WA_MODE, tokenAda: token.ada, kuota: +setting.WA_KUOTA_HARIAN, terkirim: s.terkirim, gagal: s.gagal, antre: s.antre, bolehKirim: u && u.peran !== 'Manager' }; };
 
   let mutasiAkhir = Date.now();
+
+  // ---------- v1.14 Juklak (contoh PDF fiktif, hanya di memori browser) ----------
+  const JK_MAKS = 6 * 1024 * 1024;
+  function pdfContoh(judul, baris) {
+    const aman = (t) => String(t).replace(/[()\\]/g, '');
+    const isi = ['BT /F1 20 Tf 60 770 Td (' + aman(judul) + ') Tj ET', 'BT /F1 11 Tf 60 745 Td (Dokumen contoh mode demo FinSight - bukan Juklak resmi) Tj ET']
+      .concat(baris.map((b, i) => 'BT /F1 12 Tf 60 ' + (710 - i * 22) + ' Td (' + aman(b) + ') Tj ET')).join('\n');
+    const s = '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n' +
+      '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 4 0 R>>>>/Contents 5 0 R>>endobj\n' +
+      '4 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\n5 0 obj<</Length ' + isi.length + '>>stream\n' + isi + '\nendstream endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n';
+    return btoa(s);
+  }
+  let jkSeq = 0;
+  const juklak = [
+    ['SME', 'Juklak Kredit Modal Kerja SME (contoh)', 40], ['SME', 'Juklak Kredit Investasi SME (contoh)', 25],
+    ['SBP', 'Juklak KUR Mikro (contoh)', 30], ['SBP', 'Juklak KUR PMI (contoh)', 20], ['SBP', 'Juklak Kredit BWU (contoh)', 12]
+  ].map(([seg, judul, hari]) => {
+    const b64 = pdfContoh(judul, ['1. Ketentuan umum', '2. Persyaratan debitur', '3. Alur pengajuan & persetujuan', '4. Pemantauan & penagihan']);
+    return { id: 'JKL-' + ('0000' + (++jkSeq)).slice(-4), seg, nama: judul + '.pdf', ukuran: Math.round(b64.length * 0.75), diunggah: Date.now() - hari * 864e5, oleh: '10001 Dewi Kartika', b64 };
+  });
+  const juklakDaftar = () => juklak.slice().sort((a, b) => a.diunggah - b.diunggah).map((f) => ({ id: f.id, seg: f.seg, nama: f.nama, ukuran: f.ukuran, diunggah: f.diunggah, oleh: f.oleh }));
   // Hak akses rute = sama dengan server: '*' semua peran, 'A' Super Admin saja, ['menu',…] butuh salah satu menu
   const ROLES = {
     'blast.kirim': ['blast'], 'blast.proses': ['blast'], 'blast.batal': ['blast'], 'template.list': ['blast', 'template'], 'template.simpan': ['template'], 'wa.tes': 'A',
@@ -418,7 +439,8 @@ window.DemoAPI = (() => {
     'analisa.data.list': ['analisa'], 'analisa.data.impor': ['analisa'], 'analisa.data.hapus': ['analisa'], 'analisa.catat': ['analisa'],
     'analisa.pak.konfig': ['analisa'], 'analisa.pak.simpan': 'A', 'import.info': 'A', 'import.peta': 'A', 'import.peta.simpan': 'A',
     'analisa.pak.docs': 'A', 'akses.info': 'A', 'akses.simpan': 'A', 'akses.cek': 'A', 'pmi.pt.info': 'A', 'pmi.pt.baca': 'A', 'pmi.pt.simpan': 'A', 'pmi.pt.hapus': 'A',
-    'cache.refresh': 'A', 'data.tanggal.hapus': 'A', 'analisa.data.ubah': ['analisa'], 'pipeline.list': ['pipeline'], 'pipeline.simpan': ['pipeline'], 'pipeline.hapus': ['pipeline']   // v1.7
+    'cache.refresh': 'A', 'data.tanggal.hapus': 'A', 'analisa.data.ubah': ['analisa'], 'pipeline.list': ['pipeline'], 'pipeline.simpan': ['pipeline'], 'pipeline.hapus': ['pipeline'],   // v1.7
+    'juklak.unggah': 'A', 'juklak.hapus': 'A'                                                        // v1.14 (list & ambil: semua peran)
   };
   const boleh = (u, a) => { const r = ROLES[a]; if (!r || u.peran === 'Admin') return true; if (r === 'A') return false; const m = menuPeran(u.peran); return r.some((x) => m.includes(x)); };
 
@@ -938,6 +960,33 @@ window.DemoAPI = (() => {
         const i = pipe.findIndex((r) => r.id === d.id); if (i < 0) return fail('Pipeline tidak ditemukan.');
         if (!bolehPipe(pipeCak(u), pipe[i], u)) return fail('Anda tidak dapat menghapus pipeline ini.', 'FORBIDDEN');
         pipe.splice(i, 1); return ok({ id: d.id }, 'Pipeline dihapus.');
+      }
+      // ----- v1.14 Juklak (sama dengan server: PDF saja, maks 6 MB, nama sama → DUPLIKAT kecuali ganti)
+      case 'juklak.list': return ok({ files: juklakDaftar(), folder: ['SME', 'SBP'], bolehUbah: u.peran === 'Admin', maks: JK_MAKS });
+      case 'juklak.ambil': { const f = juklak.find((x) => x.id === d.id); return f ? ok({ id: f.id, nama: f.nama, ukuran: f.ukuran, base64: f.b64 }) : fail('Berkas Juklak tidak ditemukan (mungkin sudah dihapus). Muat ulang halaman.', 'NOT_FOUND'); }
+      case 'juklak.unggah': {
+        const seg = String(d.seg || '').toUpperCase();
+        if (!['SME', 'SBP'].includes(seg)) return fail('Folder Juklak tidak dikenal. Pilih SME atau SBP.', 'VALIDATION');
+        let nama = String(d.nama || '').replace(/[\u0000-\u001f\\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/\.pdf$/i, '').trim().slice(0, 115).trim();
+        if (!nama) return fail('Nama berkas kosong.', 'VALIDATION');
+        nama += '.pdf';
+        const b64 = String(d.base64 || '');
+        if (!b64) return fail('Pilih berkas PDF yang akan diunggah.', 'VALIDATION');
+        if (b64.length > Math.ceil(JK_MAKS / 3) * 4 + 8) return fail('Berkas terlalu besar (maks 6 MB).', 'VALIDATION');
+        let bin = ''; try { bin = atob(b64); } catch (e) { return fail('Berkas tidak valid.', 'VALIDATION'); }
+        if (bin.length < 64 || bin.slice(0, 1029).indexOf('%PDF-') === -1 || bin.slice(-2048).indexOf('%%EOF') === -1) return fail('Berkas bukan PDF yang valid. Juklak hanya menerima file PDF (.pdf).', 'VALIDATION');
+        const lama = juklak.findIndex((x) => x.seg === seg && x.nama.toLowerCase() === nama.toLowerCase());
+        if (lama > -1 && d.ganti !== true) return fail('Berkas "' + nama + '" sudah ada di folder Juklak ' + seg + '.', 'DUPLIKAT', { nama });
+        const id = 'JKL-' + ('0000' + (++jkSeq)).slice(-4);
+        const f = { id, seg, nama, ukuran: bin.length, diunggah: Date.now(), oleh: u.npp + ' ' + u.nama, b64 };
+        if (lama > -1) juklak.splice(lama, 1);
+        juklak.push(f);
+        return ok({ id, files: juklakDaftar() }, (lama > -1 ? 'Berkas diganti: ' : 'Berkas diunggah ke folder Juklak ' + seg + ': ') + nama);
+      }
+      case 'juklak.hapus': {
+        const i = juklak.findIndex((x) => x.id === d.id); if (i < 0) return fail('Berkas Juklak tidak ditemukan (mungkin sudah dihapus).', 'NOT_FOUND');
+        const f = juklak.splice(i, 1)[0];
+        return ok({ files: juklakDaftar() }, 'Berkas "' + f.nama + '" dihapus dari folder Juklak ' + f.seg + '.');
       }
       case 'import.info': {
         if (!String(d.sumber || '').trim()) return fail('Tempel URL atau ID spreadsheet sumber.');

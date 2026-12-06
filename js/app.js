@@ -24,7 +24,7 @@ const labelPeran = (p) => (p === 'Admin' ? 'Super Admin' : p === 'RM' ? 'RM - Re
 const MENU = [
   ['dashboard', 'Dashboard', 'dashboard'], ['kualitas', 'Kualitas Kredit (Kol. 1-5)', 'pie'], ['debitur', 'Daftar Debitur', 'users'],
   ['risiko', 'Penagihan', 'alert'], ['pipeline', 'Pipeline', 'kanban'], ['blast', 'WA Blast', 'send'], ['template', 'Template WA', 'template'],
-  ['log', 'Log Blast', 'history'], ['analisa', 'Analisa', 'scroll'], ['pengguna', 'Pengguna & Peran', 'shield'], ['pengaturan', 'Pengaturan', 'settings']
+  ['log', 'Log Blast', 'history'], ['analisa', 'Analisa', 'scroll'], ['juklak', 'Juklak', 'bookopen'], ['pengguna', 'Pengguna & Peran', 'shield'], ['pengaturan', 'Pengaturan', 'settings']
 ];
 const KOL = {
   1: { n: 'Lancar', s: 'L', c: '#16A34A' }, 2: { n: 'Dalam Perhatian Khusus', s: 'DPK', c: '#2563EB' },
@@ -192,7 +192,7 @@ const SEG = (() => {
 // ============================================================================
 //  APLIKASI
 // ============================================================================
-const VERSI_APP = '1.13.2';   // versi frontend (config.js milik Anda tidak perlu diubah)
+const VERSI_APP = '1.14.0';   // versi frontend (config.js milik Anda tidak perlu diubah)
 const App = (() => {
   const { $, $$, esc, ic } = U;
   let halaman = 'dashboard';
@@ -383,7 +383,7 @@ const App = (() => {
     if (S.me.peran === 'Admin') return MENU.map((m) => m[0]);
     if (Array.isArray(S.akses)) return S.akses;
     let m = {}; try { m = JSON.parse(S.setting.PERAN_AKSES || '{}') || {}; } catch (e) { m = {}; }
-    return (m[S.me.peran] || []).concat(['pengaturan']);
+    return (m[S.me.peran] || []).concat(['juklak', 'pengaturan']);      // v1.14: Juklak terbuka untuk semua peran
   }
   const boleh = (p) => !!S.me && aksesKu().includes(RUTE_INDUK[p] || p);
   /** Pasang logo kustom juga sebagai ikon tab browser (favicon) & ikon pintasan iOS.
@@ -529,7 +529,7 @@ const App = (() => {
     const segs = segPipeline();                   // v1.9: RM → Pipeline SME saja, PRM/ARM → Pipeline SBP saja
     return `<div class="nav-g akar" data-grp="pip"><div class="nav-r"><a href="#/pipeline${segs.length === 1 ? '?seg=' + segs[0] : ''}" data-nav="pipeline" class="nav-i" title="${esc(m[1])}">${ic(m[2], 19)}<span class="nav-t">${esc(m[1])}</span></a>
       <button type="button" class="nav-tg" data-g="navtg" data-k="pip" aria-label="Buka/ciutkan Pipeline" aria-expanded="false">${ic('down', 15)}</button></div>
-      <div class="nav-sub">${segs.map((g) => `<a href="#/pipeline?seg=${g}" class="nav-s" data-sub="pipeline|${g}|">${ic(g === 'SME' ? 'building' : 'store', 15)}<span>Pipeline ${g}</span></a>`).join('')}</div></div>`;
+      <div class="nav-sub">${segs.map((g) => `<a href="#/pipeline?seg=${g}" class="nav-s" data-sub="pipeline|${g}|">${ic(g === 'SME' ? 'building' : 'store', 15)}<span>${g}</span></a>`).join('')}</div></div>`;   // v1.14: tanpa kata "Pipeline"
   }
   /** v1.9: segmen pipeline yang boleh dibuka peran ini (sama dengan server): RM → SME, PRM / ARM → SBP, lainnya → keduanya. */
   function segPipeline() {
@@ -568,14 +568,14 @@ const App = (() => {
     el.innerHTML = `<span class="live"><i></i></span><span>Terakhir diperbarui: <b class="tnum">${S.lastSync ? U.jam(S.lastSync) : '—'}</b> <em>(Hampir real-time)</em></span>`;
   }
 
-  /** Floating bottom navigation (HP): Dashboard, Daftar Debitur, [Kualitas Kredit], Penagihan, Menu (v1.3). */
+  /** Floating bottom navigation (HP): Dashboard, Debitur, Kualitas, Penagihan, Menu.
+   *  v1.14: bentuk pil melayang — menu aktif tampil ikon + label (memanjang halus), menu lain ikon saja. */
   function navBawah() {
-    const it = [['dashboard', 'Dashboard', 'dashboard'], ['debitur', 'Debitur', 'users'], ['kualitas', 'Kualitas', 'pie'], ['risiko', 'Penagihan', 'alert']]
+    const it = [['dashboard', 'Dashboard', 'dashboard', 'Dashboard'], ['debitur', 'Debitur', 'users', 'Daftar Debitur'], ['kualitas', 'Kualitas', 'pie', 'Kualitas Kredit'], ['risiko', 'Penagihan', 'alert', 'Penagihan']]
       .filter((m) => boleh(m[0]));
-    const btn = (m) => m[0] === 'kualitas'
-      ? `<a href="#/kualitas" class="bn-i bn-c" data-bn="kualitas" aria-label="Kualitas Kredit"><span class="bn-fab">${ic('pie', 24)}</span><span class="bn-t">Kualitas</span></a>`
-      : `<a href="#/${m[0]}" class="bn-i" data-bn="${m[0]}">${ic(m[2], 22)}<span class="bn-t">${m[1]}</span>${m[0] === 'risiko' ? '<i class="bn-dot" id="bnRisk" hidden></i>' : ''}</a>`;
-    return `<nav class="bnav" id="bnav" aria-label="Navigasi utama">${it.map(btn).join('')}<button type="button" class="bn-i bn-menu" data-g="side-open" aria-label="Buka menu lengkap">${ic('grid', 22)}<span class="bn-t">Menu</span></button></nav>`;
+    const isi = (icon, t, ekstra = '') => `<span class="bn-ic">${ic(icon, 22)}${ekstra}</span><span class="bn-lw" aria-hidden="true"><span class="bn-t">${t}</span></span>`;
+    const btn = (m) => `<a href="#/${m[0]}" class="bn-i" data-bn="${m[0]}" aria-label="${m[3]}" title="${m[3]}">${isi(m[2], m[1], m[0] === 'risiko' ? '<i class="bn-dot" id="bnRisk" hidden></i>' : '')}</a>`;
+    return `<nav class="bnav" id="bnav" aria-label="Navigasi utama">${it.map(btn).join('')}<button type="button" class="bn-i bn-menu" data-g="side-open" aria-label="Buka menu lengkap" title="Menu">${isi('grid', 'Menu')}</button></nav>`;
   }
 
   function tandaiNav() {
@@ -585,7 +585,7 @@ const App = (() => {
     $$('.nav-s, .nav-s2').forEach((a) => a.classList.toggle('on', a.dataset.sub === kunci));
     $$(".nav-g.akar").forEach((g) => g.classList.toggle('on', (g.dataset.grp === 'deb' && induk === 'debitur') || (g.dataset.grp === 'pip' && induk === 'pipeline')));
     bukaNav();
-    $$('.bn-i[data-bn]').forEach((a) => a.classList.toggle('on', a.dataset.bn === induk));
+    $$('.bn-i[data-bn]').forEach((a) => { const on = a.dataset.bn === induk; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     const bm = $('.bn-menu');
     if (bm) bm.classList.toggle('on', !$$('.bn-i[data-bn]').some((a) => a.dataset.bn === induk));
     const br = $('#bnRisk');

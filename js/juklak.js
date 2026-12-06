@@ -1,0 +1,497 @@
+/* ==========================================================================
+   FinSight — juklak.js : v1.14 menu Juklak (petunjuk pelaksanaan) — PDF saja.
+   Dua folder kaca: Juklak SME & Juklak SBP.
+   - Folder digambar sebagai objek kaca (versi vanilla JS dari komponen "Glass Folder Cards"):
+     panel belakang berisi lukisan cair yang dibangkitkan di kanvas (tanpa gambar luar),
+     berkas PDF di dalam saku, panel depan kaca buram berengsel di tepi bawah.
+     Arahkan kursor → kaca condong & berkas terangkat; klik → folder terbuka & berkas mengipas;
+     tombol + (Super Admin) → unggah PDF ke folder itu.
+   - Semua pengguna boleh membuka & mengunduh; unggah / ganti / hapus = Super Admin (dicek di server).
+   - Berkas disimpan privat di Google Drive & diambil lewat API bertoken (tidak ada tautan publik).
+   ========================================================================== */
+'use strict';
+
+// ============================================================================
+//  GF — folder kaca (tanpa React; hanya DOM, CSS & kanvas)
+// ============================================================================
+const GF = (() => {
+  // ---------- lukisan cair (domain-warped noise, dilukis di kanvas) ----------
+  /** Resep warna FinSight: SME = tinta magenta, SBP = guratan violet–biru. */
+  const SENI = {
+    SME: { style: 'marble', colors: ['#14060f', '#3b0d2c', '#9d174d', '#DB2777', '#F472B6', '#FCE7F3', '#7C3AED'], scale: 0.66, warp: 3.3, angle: -0.4, gloss: 0.5, veins: 0.45 },
+    SBP: { style: 'streak', colors: ['#f5f3ff', '#ddd6fe', '#8B5CF6', '#3b0764', '#1e1b4b', '#3B82F6', '#e0f2fe'], scale: 0.7, warp: 1.5, angle: -0.6, gloss: 0.2, veins: 0 }
+  };
+  function hexToRgb(hex) {
+    let h = String(hex).trim().replace(/^#/, '');
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    const n = /^[0-9a-f]{6}$/i.test(h) ? parseInt(h, 16) : 0x808080;
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  function rng(seed) {
+    let a = seed >>> 0;
+    return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  }
+  function hashString(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h >>> 0; }
+  function makeFbm(seed) {
+    const r = rng(seed), perm = new Uint8Array(512), grad = new Float32Array(512), p = [];
+    for (let i = 0; i < 256; i++) p.push(i);
+    for (let i = 255; i > 0; i--) { const j = Math.floor(r() * (i + 1)); const t = p[i]; p[i] = p[j]; p[j] = t; }
+    for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
+    for (let i = 0; i < 256; i++) { const a = r() * Math.PI * 2; grad[i * 2] = Math.cos(a); grad[i * 2 + 1] = Math.sin(a); }
+    const noise = (x, y) => {
+      const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, X = xi & 255, Y = yi & 255;
+      const h00 = perm[X + perm[Y]] * 2, h10 = perm[X + 1 + perm[Y]] * 2, h01 = perm[X + perm[Y + 1]] * 2, h11 = perm[X + 1 + perm[Y + 1]] * 2;
+      const d00 = grad[h00] * xf + grad[h00 + 1] * yf, d10 = grad[h10] * (xf - 1) + grad[h10 + 1] * yf;
+      const d01 = grad[h01] * xf + grad[h01 + 1] * (yf - 1), d11 = grad[h11] * (xf - 1) + grad[h11 + 1] * (yf - 1);
+      const u = xf * xf * xf * (xf * (xf * 6 - 15) + 10), v = yf * yf * yf * (yf * (yf * 6 - 15) + 10);
+      return d00 + u * (d10 - d00) + v * (d01 - d00 + u * (d11 - d01 - d10 + d00));
+    };
+    return (x, y, oct) => {
+      let sum = 0, amp = 0.5;
+      for (let i = 0; i < oct; i++) { sum += amp * noise(x, y); const nx = 1.6 * x + 1.2 * y + 7.1; y = -1.2 * x + 1.6 * y + 3.3; x = nx; amp *= 0.5; }
+      return sum;
+    };
+  }
+  /** Pekerjaan melukis yang bisa dicicil per frame (lihat pump). */
+  function createArtJob(width, height, recipe, seed) {
+    const w = Math.max(1, Math.round(width)), h = Math.max(1, Math.round(height));
+    const colors = recipe.colors.length >= 2 ? recipe.colors : ['#111111', '#eeeeee'];
+    const stops = colors.map((c, i) => ({ t: i / (colors.length - 1), c: hexToRgb(c) }));
+    const scale = recipe.scale ?? 0.7, warp = recipe.warp ?? 3, gloss = recipe.gloss ?? 0.4, veins = recipe.veins ?? 0, streak = recipe.style === 'streak';
+    const fbm = makeFbm(seed * 977 + 13), r = rng(seed + 1), ox = r() * 50, oy = r() * 50;
+    const angle = (recipe.angle ?? 0) + (r() - 0.5) * 0.5, ca = Math.cos(angle), sa = Math.sin(angle), m = Math.min(w, h);
+    const gw = Math.ceil(w / 2) + 3, gh = Math.ceil(h / 2) + 3;
+    const G = new Float32Array(gw * gh), GQ = new Float32Array(gw * gh), F = new Float32Array(w * h), Q = new Float32Array(w * h);
+    const pixels = new Uint8ClampedArray(w * h * 4);
+    let row = 0;
+    const field = (gy) => {
+      for (let gx = 0; gx < gw; gx++) {
+        const u = ((gx - 1) * 2 - w / 2) / m, v = ((gy - 1) * 2 - h / 2) / m;
+        let px = (u * ca - v * sa) * scale, py = (u * sa + v * ca) * scale;
+        if (streak) { px *= 0.14; py *= 2.2; }
+        px += ox; py += oy;
+        const qx = fbm(px, py, 3), qy = fbm(px + 5.2, py + 1.3, 3);
+        const rx = fbm(px + warp * qx + 1.7, py + warp * qy + 9.2, 3), ry = fbm(px + warp * qx + 8.3, py + warp * qy + 2.8, 3);
+        G[gy * gw + gx] = fbm(px + warp * rx, py + warp * ry, 4);
+        GQ[gy * gw + gx] = Math.sqrt(qx * qx + qy * qy);
+      }
+    };
+    const upsample = () => {
+      const cr = (a, b, c, d) => (-a + 9 * b + 9 * c - d) / 16, T = new Float32Array(w * gh);
+      for (let gy = 0; gy < gh; gy++) { const rr = gy * gw; for (let x = 0; x < w; x++) { const c = (x >> 1) + 1; T[gy * w + x] = x & 1 ? cr(G[rr + c - 1], G[rr + c], G[rr + c + 1], G[rr + c + 2]) : G[rr + c]; } }
+      for (let y = 0; y < h; y++) {
+        const c = (y >> 1) + 1;
+        for (let x = 0; x < w; x++) {
+          F[y * w + x] = y & 1 ? cr(T[(c - 1) * w + x], T[c * w + x], T[(c + 1) * w + x], T[(c + 2) * w + x]) : T[c * w + x];
+          const gx = (x >> 1) + 1, q0 = GQ[c * gw + gx], qx = x & 1 ? (q0 + GQ[c * gw + gx + 1]) / 2 : q0;
+          const q1 = y & 1 ? (x & 1 ? (GQ[(c + 1) * gw + gx] + GQ[(c + 1) * gw + gx + 1]) / 2 : GQ[(c + 1) * gw + gx]) : qx;
+          Q[y * w + x] = (qx + q1) / 2;
+        }
+      }
+    };
+    const colorize = () => {
+      const sample = [], stride = Math.max(1, Math.floor(F.length / 4096));
+      for (let i = 0; i < F.length; i += stride) sample.push(F[i]);
+      sample.sort((a, b) => a - b);
+      const lo = sample[Math.floor(sample.length * 0.02)], hi = sample[Math.floor(sample.length * 0.98)], k = 1 / (hi - lo || 1);
+      const lx = -0.55, ly = -0.65, lz = 0.52, slope = k * m * 0.012;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const i = y * w + x;
+          let t = (F[i] - lo) * k; t = t < 0 ? 0 : t > 1 ? 1 : t;
+          let j = 1; while (j < stops.length - 1 && stops[j].t < t) j++;
+          const a = stops[j - 1], b = stops[j];
+          let f = (t - a.t) / (b.t - a.t || 1); f = f < 0 ? 0 : f > 1 ? 1 : f; f = f * f * (3 - 2 * f);
+          const gx = (F[x < w - 1 ? i + 1 : i] - F[x > 0 ? i - 1 : i]) * slope, gy = (F[y < h - 1 ? i + w : i] - F[y > 0 ? i - w : i]) * slope;
+          const nd = (-gx * lx - gy * ly + lz) / Math.sqrt(gx * gx + gy * gy + 1);
+          const spec = Math.pow(nd > 0 ? nd : 0, 24) * gloss * 255;
+          const silk = 1 + 0.035 * Math.sin(t * 150 + Q[i] * 24), vein = veins * Math.max(0, 1 - Math.abs(Q[i] - 0.42) * 14) * 0.6;
+          const lit = (0.82 + 0.28 * nd) * silk * (1 - vein);
+          pixels[i * 4] = (a.c[0] + (b.c[0] - a.c[0]) * f) * lit + spec;
+          pixels[i * 4 + 1] = (a.c[1] + (b.c[1] - a.c[1]) * f) * lit + spec;
+          pixels[i * 4 + 2] = (a.c[2] + (b.c[2] - a.c[2]) * f) * lit + spec;
+          pixels[i * 4 + 3] = 255;
+        }
+      }
+    };
+    const step = (rows) => {
+      if (row >= gh) return true;
+      const end = Math.min(gh, row + Math.max(1, rows));
+      while (row < end) field(row++);
+      if (row < gh) return false;
+      upsample(); colorize();
+      return true;
+    };
+    return { width: w, height: h, pixels, step };
+  }
+  // Satu pelukis bersama: tiap folder mengantre, antrean memakai ±7 ms per frame (halaman tidak tersendat).
+  const artCache = new Map(), queue = [];
+  let pumping = false;
+  function pump() {
+    if (pumping) return;
+    pumping = true;
+    const tick = () => {
+      const until = performance.now() + 7;
+      while (queue.length && performance.now() < until) {
+        const head = queue[0];
+        if (head.job.step(4)) {
+          queue.shift();
+          const c = document.createElement('canvas'); c.width = head.job.width; c.height = head.job.height;
+          const g = c.getContext('2d'); if (g) g.putImageData(new ImageData(head.job.pixels, c.width, c.height), 0, 0);
+          head.done(c);
+        }
+      }
+      if (queue.length) requestAnimationFrame(tick); else pumping = false;
+    };
+    requestAnimationFrame(tick);
+  }
+  function paint(recipe, seed, w, h) {
+    const key = JSON.stringify([recipe, seed, w, h]);
+    let p = artCache.get(key);
+    if (!p) { p = new Promise((done) => { queue.push({ job: createArtJob(w, h, recipe, seed), done }); pump(); }); artCache.set(key, p); }
+    return p;
+  }
+
+  // ---------- geometri (satuan folder 340 × 272, diskalakan ke lebar) ----------
+  const W = 340, H = 272, HEADROOM = 54, FRONT_TOP = 74, FRONT_H = H - FRONT_TOP, MAX_VISIBLE = 4;
+  const BACK_PATH = 'M0 56A22 22 0 0 1 22 34L146 34C170 34 172 0 198 0L318 0A22 22 0 0 1 340 22L340 250A22 22 0 0 1 318 272L22 272A22 22 0 0 1 0 250Z';
+  const FRONT_PATH = 'M0 22A22 22 0 0 1 22 0L118 0C144 0 146 32 172 32L318 32A22 22 0 0 1 340 54L340 ' + (FRONT_H - 22) + 'A22 22 0 0 1 318 ' + FRONT_H + 'L22 ' + FRONT_H + 'A22 22 0 0 1 0 ' + (FRONT_H - 22) + 'Z';
+  const fanSlot = (i, n) => (n <= 1 ? 0 : (i / (n - 1)) * 2 - 1);
+  let uidSeq = 0;
+  const reduksi = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /**
+   * Bangun 1 folder di dalam `host`.
+   * o = { label, seg, files:[{id,name,meta}], width, add:boolean, addLabel, open, appear, appearDelay, onOpenChange(open), onFileSelect(file), onAdd() }
+   * Mengembalikan { el, setFiles(files, dropId), setOpen(b), setBusy(b), setWidth(px) }.
+   */
+  function buat(host, o) {
+    const esc = U.esc, uid = 'gf' + (++uidSeq);
+    let files = (o.files || []).slice(), open = !!o.open, entered = !o.appear, busy = false, dropped = null;
+    let width = o.width || W;
+    const root = document.createElement('div');
+    root.className = 'gf-root';
+    root.dataset.seg = o.seg || '';
+    root.innerHTML = `
+      <div class="gf-stage">
+        <div class="gf-tilt">
+          <div class="gf-shadow" aria-hidden="true"></div>
+          <div class="gf-back" style="clip-path:path('${BACK_PATH}')" aria-hidden="true"><canvas class="gf-art"></canvas><div class="gf-back-sheen"></div></div>
+          <svg class="gf-rim gf-back-rim" viewBox="0 0 ${W} ${H}" aria-hidden="true"><path d="${BACK_PATH}"/></svg>
+          <div class="gf-front" style="clip-path:path('${FRONT_PATH}')">
+            <div class="gf-tint" aria-hidden="true"></div><div class="gf-spec" aria-hidden="true"></div>
+            <svg class="gf-rim gf-front-rim" viewBox="0 0 ${W} ${FRONT_H}" aria-hidden="true"><defs><linearGradient id="${uid}-rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.95"/><stop offset="0.35" stop-color="#fff" stop-opacity="0.35"/><stop offset="1" stop-color="#fff" stop-opacity="0.12"/></linearGradient></defs><path d="${FRONT_PATH}" stroke="url(#${uid}-rim)"/></svg>
+            <button type="button" class="gf-hit"></button>
+            <div class="gf-label"><span class="gf-title">${esc(o.label)}</span><span class="gf-meta"></span></div>
+          </div>
+          <div class="gf-files" role="list" aria-label="${esc(o.label)} — isi"></div>
+          ${o.add ? `<button type="button" class="gf-key gf-key--add" aria-label="${esc(o.addLabel || 'Tambah berkas')}"><svg class="gf-glyph gf-glyph--plus" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5v15M4.5 12h15"/></svg><span class="gf-key-spin" aria-hidden="true"></span></button>` : ''}
+        </div>
+      </div>`;
+    host.innerHTML = '';
+    host.appendChild(root);
+    const $q = (s) => root.querySelector(s);
+    const stage = $q('.gf-stage'), hit = $q('.gf-hit'), filesEl = $q('.gf-files'), meta = $q('.gf-meta'), key = $q('.gf-key'), front = $q('.gf-front');
+
+    function ukur() {
+      const k = width / W;
+      root.style.width = width + 'px';
+      root.style.height = (H + HEADROOM) * k + 'px';
+      stage.style.transform = `translateY(${HEADROOM * k}px) scale(${k})`;
+      return k;
+    }
+    // lukisan panel belakang (dilukis sekali per resep & ukuran, dipakai ulang)
+    function lukis() {
+      const k = ukur(), dpr = Math.min(1.5, Math.max(1, window.devicePixelRatio || 1)) * k;
+      const cv = $q('.gf-art'), w = W + 24, h = H + 24, pw = Math.round(w * dpr), ph = Math.round(h * dpr);
+      cv.style.width = w + 'px'; cv.style.height = h + 'px';
+      const resep = SENI[o.seg] || SENI.SME;
+      paint(resep, o.seed || 3, pw, ph).then((src) => {
+        if (!cv.isConnected && !root.isConnected) return;
+        cv.width = src.width; cv.height = src.height;
+        const g = cv.getContext('2d'); if (g) g.drawImage(src, 0, 0);
+        cv.dataset.ready = '1';
+      });
+    }
+
+    function label() {
+      const n = files.length;
+      meta.textContent = n + ' berkas';
+      meta.style.animation = 'none'; void meta.offsetWidth; meta.style.animation = '';
+      hit.setAttribute('aria-expanded', open ? 'true' : 'false');
+      hit.setAttribute('aria-label', (open ? 'Tutup ' : 'Buka ') + o.label + ', ' + n + ' berkas');
+    }
+    function gambarBerkas() {
+      const start = Math.max(0, files.length - MAX_VISIBLE), vis = files.slice(start);
+      filesEl.innerHTML = vis.map((f, v) => {
+        const j = rng(hashString(String(f.name)) + v), slot = fanSlot(v, vis.length);
+        const gaya = `--gf-slot:${slot};--gf-depth:${vis.length - 1 - v};--gf-jx:${((j() - 0.5) * 10).toFixed(2)}px;--gf-jr:${((j() - 0.5) * 3.2).toFixed(2)}deg;z-index:${v + 1}`;
+        return `<div role="listitem" class="gf-sheet-slot"><button type="button" class="gf-sheet${f.id === dropped ? ' gf-sheet--drop' : ''}" data-id="${esc(f.id)}" style="${gaya}" aria-label="Buka ${esc(f.name)}">
+          <span class="gf-lines" aria-hidden="true"><i style="width:86%"></i><i style="width:92%"></i><i style="width:64%"></i><i style="width:88%"></i><i style="width:42%"></i></span>
+          <span class="gf-sheet-head"><span class="gf-sheet-name">${esc(f.name)}</span>${f.meta ? `<span class="gf-sheet-meta">${esc(f.meta)}</span>` : ''}</span>
+          <span class="gf-pdf" aria-hidden="true">PDF</span></button></div>`;
+      }).join('');
+      if (open) filesEl.removeAttribute('inert'); else filesEl.setAttribute('inert', '');
+    }
+    function terapkan() {
+      root.toggleAttribute('data-open', open);
+      root.toggleAttribute('data-entered', entered);
+      if (open) filesEl.removeAttribute('inert'); else filesEl.setAttribute('inert', '');
+      label();
+      if (open) pasangLuar(); else lepasLuar();
+    }
+    function setOpen(b, dariPengguna) {
+      b = !!b;
+      if (b === open) return;
+      open = b; terapkan();
+      if (dariPengguna && o.onOpenChange) o.onOpenChange(open);
+    }
+    // Escape & tekan di luar → tutup (pendengar dokumen hanya terpasang selama terbuka)
+    const onKey = (e) => { if (!root.isConnected) return lepasLuar(); if (e.key === 'Escape') { setOpen(false, true); hit.focus(); } };
+    const onDown = (e) => { if (!root.isConnected) return lepasLuar(); if (!root.contains(e.target)) setOpen(false, true); };
+    let luar = false;
+    function pasangLuar() { if (luar) return; luar = true; document.addEventListener('keydown', onKey); document.addEventListener('pointerdown', onDown); }
+    function lepasLuar() { if (!luar) return; luar = false; document.removeEventListener('keydown', onKey); document.removeEventListener('pointerdown', onDown); }
+
+    hit.addEventListener('click', () => setOpen(!open, true));
+    filesEl.addEventListener('click', (e) => {
+      const b = e.target.closest('.gf-sheet');
+      if (!b || !open) return;
+      const f = files.find((x) => String(x.id) === b.dataset.id);
+      if (f && o.onFileSelect) o.onFileSelect(f);
+    });
+    filesEl.addEventListener('animationend', (e) => { if (e.target.classList.contains('gf-sheet--drop')) { e.target.classList.remove('gf-sheet--drop'); dropped = null; } });
+    if (key) key.addEventListener('click', () => { if (!busy && o.onAdd) o.onAdd(); });
+
+    // cahaya & paralaks mengikuti kursor (tanpa render ulang)
+    let raf = 0, px = 0, py = 0;
+    const tulis = () => { raf = 0; root.style.setProperty('--gf-px', px.toFixed(3)); root.style.setProperty('--gf-py', py.toFixed(3)); };
+    root.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'touch') return;
+      const r = root.getBoundingClientRect();
+      px = ((e.clientX - r.left) / r.width) * 2 - 1; py = ((e.clientY - r.top) / r.height) * 2 - 1;
+      if (!raf) raf = requestAnimationFrame(tulis);
+    });
+    root.addEventListener('pointerleave', () => { px = 0; py = 0; if (!raf) raf = requestAnimationFrame(tulis); });
+
+    // masuk: folder "merakit diri" saat pertama terlihat
+    if (!entered) {
+      if (typeof IntersectionObserver === 'undefined' || reduksi()) entered = true;
+      else {
+        const io = new IntersectionObserver((ent) => {
+          if (!ent.some((x) => x.isIntersecting)) return;
+          io.disconnect();
+          setTimeout(() => { entered = true; root.setAttribute('data-entered', ''); }, o.appearDelay || 0);
+        }, { threshold: 0.25 });
+        io.observe(root);
+      }
+    }
+
+    gambarBerkas(); terapkan(); lukis();
+    return {
+      el: root,
+      setFiles(baru, dropId) {
+        const tambah = baru.length > files.length;
+        files = baru.slice(); dropped = dropId || null;
+        gambarBerkas(); label();
+        if (tambah && dropId && !reduksi()) { front.classList.remove('gf-front--bump'); void front.offsetWidth; front.classList.add('gf-front--bump'); }
+      },
+      setOpen: (b) => setOpen(b, false),
+      get open() { return open; },
+      setBusy(b) { busy = !!b; if (key) { key.classList.toggle('busy', busy); key.disabled = busy; } },
+      setWidth(px2) { if (Math.abs(px2 - width) < 2) return; width = px2; lukis(); }
+    };
+  }
+  return { buat, SENI };
+})();
+
+// ============================================================================
+//  Halaman Juklak
+// ============================================================================
+const JUKLAK = { data: null, muat: false, t: 0, galat: '', lama: false, blob: new Map(), sibuk: '' };
+const JUKLAK_SEG = ['SME', 'SBP'];
+
+Pages.juklak = {
+  judul: 'Juklak',
+  aktif: 'SME',          // folder yang daftarnya ditampilkan
+  buka: '',              // folder yang sedang terbuka (dipulihkan saat halaman digambar ulang)
+  sudahMasuk: false,     // animasi "merakit diri" hanya sekali per sesi
+  folder: {},
+  admin() { return !!(JUKLAK.data && JUKLAK.data.bolehUbah); },
+  files(seg) { return ((JUKLAK.data && JUKLAK.data.files) || []).filter((f) => f.seg === seg); },
+  ukuran(b) { return b >= 1048576 ? U.dec(b / 1048576, 1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; },
+  render() {
+    const { esc, ic } = U;
+    const D = JUKLAK.data, admin = this.admin();
+    const actions = admin ? `<button class="btn btn-primary" data-act="unggah" data-seg="${this.aktif}" ${JUKLAK.sibuk ? 'disabled' : ''}>${JUKLAK.sibuk ? '<span class="spin"></span> Mengunggah…' : ic('upload', 17) + ' Unggah PDF'}</button>` : '';
+    let h = UI.head({ crumb: ['Dokumen', 'Juklak'], title: 'Juklak', sub: 'Petunjuk pelaksanaan (Juklak) kredit segmen <b>SME</b> dan <b>SBP</b> dalam bentuk PDF. Klik folder untuk membuka, lalu klik berkas untuk membacanya.', actions });
+    if (!D) {
+      const pesan = JUKLAK.lama
+        ? `<div class="alert alert-warn">${ic('alertc', 16)}<div>Server FinSight belum diperbarui ke <b>v1.14.0</b>, sehingga menu Juklak belum dapat dipakai. Minta Super Admin menjalankan langkah backend di panduan instalasi.</div></div>`
+        : JUKLAK.galat ? `<div class="alert alert-neg">${ic('alertc', 16)}<div>${esc(JUKLAK.galat)} <button class="btn-link" data-act="muatUlang">Coba lagi</button></div></div>` : '<span class="spin"></span> Memuat Juklak…';
+      return h + `<div class="card pad">${pesan}</div>`;
+    }
+    h += `<section class="jk-meja" aria-label="Folder Juklak">${JUKLAK_SEG.map((g) => `<div class="jk-f${this.aktif === g ? ' on' : ''}" data-seg="${g}"></div>`).join('')}</section>`;
+    h += `<input type="file" id="jkFile" accept="application/pdf,.pdf" hidden>`;
+    h += `<section class="card jk-daftar" id="jkDaftar">${this.daftar()}</section>`;
+    return h;
+  },
+  daftar() {
+    const { esc, ic } = U;
+    const g = this.aktif, L = this.files(g).slice().reverse(), admin = this.admin();
+    const tab = JUKLAK_SEG.map((s) => `<a href="#" data-act="pilih" data-seg="${s}" class="${s === g ? 'on' : ''}">${ic(s === 'SME' ? 'building' : 'store', 16)}<span>Juklak ${s}</span><em>${U.num(this.files(s).length)}</em></a>`).join('');
+    const isi = L.length ? `<ul class="jk-l">${L.map((f) => `<li class="jk-i">
+        <span class="jk-ic">${ic('pdf', 20)}</span>
+        <button type="button" class="jk-t" data-act="buka" data-id="${esc(f.id)}" title="Buka ${esc(f.nama)}"><b>${esc(f.nama)}</b><small class="muted tnum">${this.ukuran(f.ukuran)} • ${esc(U.tglJam(f.diunggah))}${f.oleh ? ' • ' + esc(String(f.oleh).replace(/^\d+\s+/, '')) : ''}</small></button>
+        <span class="jk-a"><button class="btn btn-sm btn-secondary" data-act="buka" data-id="${esc(f.id)}">${ic('eye', 15)}<span class="hide-m">Buka</span></button>
+          <button class="btn btn-sm btn-secondary" data-act="unduh" data-id="${esc(f.id)}" aria-label="Unduh ${esc(f.nama)}">${ic('download', 15)}<span class="hide-m">Unduh</span></button>
+          ${admin ? `<button class="btn-icon sm jk-del" data-act="hapus" data-id="${esc(f.id)}" aria-label="Hapus ${esc(f.nama)}" title="Hapus">${ic('trash', 15)}</button>` : ''}</span></li>`).join('')}</ul>`
+      : `<div class="jk-kosong">${ic('filetext', 26)}<b>Belum ada Juklak ${esc(g)}</b><span class="muted">${admin ? 'Unggah berkas PDF lewat tombol <b>+</b> pada folder atau tombol <b>Unggah PDF</b>.' : 'Berkas akan tampil di sini setelah Super Admin mengunggahnya.'}</span>${admin ? `<button class="btn btn-soft btn-sm" data-act="unggah" data-seg="${g}">${ic('upload', 15)} Unggah PDF ke Juklak ${esc(g)}</button>` : ''}</div>`;
+    return `<div class="card-h pad"><div><h3>${ic('bookopen', 18, 'pink')} Isi folder Juklak ${esc(g)}</h3><p>${U.num(L.length)} berkas PDF${admin ? ` • maks. ${this.ukuran((JUKLAK.data && JUKLAK.data.maks) || 6291456)} per berkas` : ''}</p></div>
+      <nav class="subnav jk-tab" aria-label="Pilih folder">${tab}</nav></div>${isi}`;
+  },
+  /** Lebar folder: 340 px di layar lebar, menyesuaikan layar HP. */
+  lebar(host) {
+    const w = (host && host.clientWidth) || 340;
+    return Math.max(240, Math.min(340, w - 8));
+  },
+  async mount(root) {
+    pasangAksi(root, this);
+    const inp = root.querySelector('#jkFile');
+    if (inp) inp.onchange = () => { const f = inp.files && inp.files[0]; inp.value = ''; if (f) this.unggah(f, this.target || this.aktif); };
+    this.folder = {};
+    const admin = this.admin();
+    root.querySelectorAll('.jk-f').forEach((host, i) => {
+      const seg = host.dataset.seg;
+      this.folder[seg] = GF.buat(host, {
+        seg, label: 'Juklak ' + seg, seed: seg === 'SME' ? 3 : 11, width: this.lebar(host),
+        files: this.files(seg).map((f) => ({ id: f.id, name: f.nama, meta: this.ukuran(f.ukuran) })),
+        add: admin, addLabel: 'Unggah PDF ke Juklak ' + seg,
+        open: this.buka === seg, appear: !this.sudahMasuk, appearDelay: i * 140,
+        onOpenChange: (b) => {
+          if (b) { this.buka = seg; JUKLAK_SEG.forEach((s) => { if (s !== seg && this.folder[s]) this.folder[s].setOpen(false); }); this.pilih(seg); }
+          else if (this.buka === seg) this.buka = '';
+        },
+        onFileSelect: (f) => this.bukaPdf(f.id),
+        onAdd: () => this.pilihBerkas(seg)
+      });
+      if (JUKLAK.sibuk === seg) this.folder[seg].setBusy(true);
+    });
+    if (JUKLAK.data) this.sudahMasuk = true;
+    // ukuran folder mengikuti lebar layar (putar HP / ubah jendela)
+    if (this._ro) this._ro.disconnect();
+    if (typeof ResizeObserver !== 'undefined') {
+      this._ro = new ResizeObserver(() => { root.querySelectorAll('.jk-f').forEach((host) => { const c = this.folder[host.dataset.seg]; if (c && host.isConnected) c.setWidth(this.lebar(host)); }); });
+      root.querySelectorAll('.jk-f').forEach((host) => this._ro.observe(host));
+    }
+    if ((!JUKLAK.data || Date.now() - JUKLAK.t > 60000) && !JUKLAK.muat) await this.muatData();
+  },
+  async muatData() {
+    JUKLAK.muat = true;
+    const r = await Api.call('juklak.list', {});
+    JUKLAK.muat = false; JUKLAK.t = Date.now();
+    if (r.success) { JUKLAK.data = r.data; JUKLAK.galat = ''; JUKLAK.lama = false; }
+    else { JUKLAK.galat = r.message; JUKLAK.lama = r.code === 'UNKNOWN'; }
+    if (App.halaman === 'juklak') this.segarkan(false);              // folder diperbarui di tempat (tanpa digambar ulang)
+  },
+  /** Perbarui folder & daftar di tempat (tanpa menggambar ulang folder — animasi tetap halus). */
+  segarkan(penuh, dropId) {
+    const view = document.getElementById('view');
+    if (!view || App.halaman !== 'juklak') return;
+    if (penuh || !view.querySelector('.jk-meja')) { App.render({ tetap: true }); return; }
+    JUKLAK_SEG.forEach((g) => {
+      const c = this.folder[g];
+      if (c) c.setFiles(this.files(g).map((f) => ({ id: f.id, name: f.nama, meta: this.ukuran(f.ukuran) })), dropId && this.files(g).some((f) => f.id === dropId) ? dropId : null);
+      const host = view.querySelector(`.jk-f[data-seg="${g}"]`); if (host) host.classList.toggle('on', g === this.aktif);
+    });
+    const d = view.querySelector('#jkDaftar'); if (d) d.innerHTML = this.daftar();
+    const b = view.querySelector('.ph-a [data-act="unggah"]');
+    if (b) { b.dataset.seg = this.aktif; b.disabled = !!JUKLAK.sibuk; b.innerHTML = JUKLAK.sibuk ? '<span class="spin"></span> Mengunggah…' : U.ic('upload', 17) + ' Unggah PDF'; }
+  },
+  pilih(seg) { if (this.aktif === seg) return; this.aktif = seg; this.segarkan(false); },
+  pilihBerkas(seg) {
+    if (JUKLAK.sibuk) return U.toast('Tunggu unggahan sebelumnya selesai.', 'info');
+    this.target = seg; this.pilih(seg);
+    const inp = document.getElementById('jkFile'); if (inp) inp.click();
+  },
+  /** Validasi di browser (server tetap memeriksa ulang): PDF asli & ukuran ≤ batas. */
+  async unggah(file, seg) {
+    const maks = (JUKLAK.data && JUKLAK.data.maks) || 6 * 1024 * 1024;
+    if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') return U.toast('Juklak hanya menerima file PDF (.pdf).', 'err');
+    if (file.size > maks) return U.toast(`Berkas terlalu besar (${this.ukuran(file.size)}). Maksimal ${this.ukuran(maks)} per PDF.`, 'err');
+    const buf = new Uint8Array(await file.arrayBuffer());
+    const teks = (a, b) => { let s = ''; for (let i = a; i < b; i++) s += String.fromCharCode(buf[i]); return s; };
+    if (buf.length < 64 || teks(0, Math.min(1029, buf.length)).indexOf('%PDF-') === -1 || teks(Math.max(0, buf.length - 2048), buf.length).indexOf('%%EOF') === -1) {
+      return U.toast('Berkas bukan PDF yang valid. Simpan / ekspor dokumen sebagai PDF lalu unggah lagi.', 'err');
+    }
+    const nama = file.name.replace(/\.pdf$/i, '') + '.pdf';
+    let ganti = false;
+    if (this.files(seg).some((f) => f.nama.toLowerCase() === nama.toLowerCase())) {
+      if (!await U.konfirmasi({ title: 'Ganti berkas lama?', body: `Folder <b>Juklak ${U.esc(seg)}</b> sudah berisi <b>${U.esc(nama)}</b>. Berkas lama akan diganti dengan yang baru (berkas lama dipindah ke Sampah Google Drive).`, ok: 'Ganti berkas' })) return;
+      ganti = true;
+    }
+    const b64 = await new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).replace(/^data:[^,]*,/, '')); fr.onerror = () => no(fr.error); fr.readAsDataURL(file); });
+    JUKLAK.sibuk = seg;
+    if (this.folder[seg]) this.folder[seg].setBusy(true);
+    this.segarkan(false);
+    U.toast(`Mengunggah ${nama} (${this.ukuran(file.size)})…`, 'info', 4000);
+    let r = await Api.call('juklak.unggah', { seg, nama, base64: b64, ganti }, { timeout: 180000 });
+    if (!r.success && r.code === 'DUPLIKAT' && await U.konfirmasi({ title: 'Ganti berkas lama?', body: U.esc(r.message) + ' Ganti dengan berkas yang baru?', ok: 'Ganti berkas' })) {
+      r = await Api.call('juklak.unggah', { seg, nama, base64: b64, ganti: true }, { timeout: 180000 });
+    }
+    JUKLAK.sibuk = '';
+    if (this.folder[seg]) this.folder[seg].setBusy(false);
+    if (r.success) { JUKLAK.data.files = r.data.files; JUKLAK.t = Date.now(); U.toast(r.message, 'ok'); this.aktif = seg; this.segarkan(false, r.data.id); }
+    else { if (r.code !== 'DUPLIKAT') U.toast(r.message || 'Unggah gagal.', 'err'); this.segarkan(false); }
+  },
+  /** Ambil PDF (disimpan sementara di memori agar membuka ulang instan). */
+  async ambil(id) {
+    if (JUKLAK.blob.has(id)) return JUKLAK.blob.get(id);
+    const r = await Api.call('juklak.ambil', { id }, { timeout: 120000 });
+    if (!r.success) throw new Error(r.message || 'Berkas tidak dapat diambil.');
+    const blob = U.b64ToBlob(r.data.base64, 'application/pdf');
+    if (JUKLAK.blob.size >= 4) JUKLAK.blob.delete(JUKLAK.blob.keys().next().value);      // simpan maks. 4 PDF terakhir (hemat memori HP)
+    JUKLAK.blob.set(id, blob);
+    return blob;
+  },
+  /** Buka di tab baru (jendela dibuka dulu saat klik agar tidak diblokir); bila diblokir → diunduh. */
+  async bukaPdf(id) {
+    const f = ((JUKLAK.data && JUKLAK.data.files) || []).find((x) => x.id === id);
+    if (!f) return;
+    let w = null;
+    if (!JUKLAK.blob.has(id)) {
+      try { w = window.open('', '_blank'); if (w) { w.document.title = 'Memuat ' + f.nama; w.document.body.style.cssText = 'font:15px system-ui,sans-serif;padding:24px;color:#64748B'; w.document.body.textContent = 'Memuat ' + f.nama + '…'; } } catch (e) { w = null; }
+    }
+    try {
+      const blob = await this.ambil(id), url = URL.createObjectURL(blob);
+      if (!w) { try { w = window.open(url, '_blank'); } catch (e) { w = null; } if (!w) { U.unduh(blob, f.nama); U.toast('Browser memblokir tab baru — berkas diunduh.', 'info'); } }
+      else w.location.href = url;
+      setTimeout(() => URL.revokeObjectURL(url), 300000);
+    } catch (e) {
+      if (w) try { w.close(); } catch (x) { /* abaikan */ }
+      U.toast(e.message, 'err');
+    }
+  },
+  act: {
+    pilih: (el) => Pages.juklak.pilih(el.dataset.seg),
+    unggah: (el) => Pages.juklak.pilihBerkas(el.dataset.seg || Pages.juklak.aktif),
+    buka: (el) => Pages.juklak.bukaPdf(el.dataset.id),
+    unduh: async (el) => {
+      const f = ((JUKLAK.data && JUKLAK.data.files) || []).find((x) => x.id === el.dataset.id);
+      if (!f) return;
+      el.disabled = true;
+      try { U.unduh(await Pages.juklak.ambil(f.id), f.nama); } catch (e) { U.toast(e.message, 'err'); }
+      if (el.isConnected) el.disabled = false;
+    },
+    hapus: async (el) => {
+      const f = ((JUKLAK.data && JUKLAK.data.files) || []).find((x) => x.id === el.dataset.id);
+      if (!f || !await U.konfirmasi({ title: 'Hapus berkas Juklak?', body: `<b>${U.esc(f.nama)}</b> akan dihapus dari folder <b>Juklak ${U.esc(f.seg)}</b> untuk semua pengguna. Berkas dipindah ke Sampah Google Drive (dapat dipulihkan pemilik Drive dalam 30 hari).`, ok: 'Hapus', bahaya: true })) return;
+      el.disabled = true;
+      const r = await Api.call('juklak.hapus', { id: f.id });
+      U.toast(r.message, r.success ? 'ok' : 'err');
+      if (r.success) { JUKLAK.data.files = r.data.files; JUKLAK.blob.delete(f.id); Pages.juklak.segarkan(false); }
+      else if (el.isConnected) el.disabled = false;
+    },
+    muatUlang: () => { JUKLAK.galat = ''; App.render({ tetap: true }); Pages.juklak.muatData(); }
+  }
+};
