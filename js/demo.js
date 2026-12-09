@@ -283,6 +283,61 @@ window.DemoAPI = (() => {
   const pipeSeg = (u) => { if (u.peran === 'Admin') return ''; const p = peranDef(u.peran); return p.n ? p.s : ''; };
   const pipeCak = (u) => { if (u.peran === 'Admin') return { semua: true, s: '', seg: '' }; const sc = cakupan(u), seg = pipeSeg(u); if (sc.bawah) return { npp: sc.bawah, seg }; if (sc.npp) return { npp: [sc.npp], seg }; return { semua: true, s: seg || sc.s || '', seg }; };
   const bolehPipe = (cak, r, u) => !(cak.seg && r.seg !== cak.seg) && ((String(r.oleh || '').slice(0, 5) === u.npp) || (cak.semua ? (!cak.s || r.seg === cak.s) : cak.npp.includes(r.np)));
+  // ---------- v1.16: Performance per RM / PRM / ARM (sama dengan server Performa.gs; data FIKTIF) ----------
+  const perfIsian = {};                                                     // 'periode|npp' → { pipe, turun, cair, opt, t, oleh }
+  const kunciRm = (np, nm) => (/^\d{5}$/.test(String(np || '')) ? String(np) : String(nm || '').trim() ? 'N:' + String(nm).replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 60) : '');
+  const perfTutup = (peran) => { if (!peran || peran === 'Admin') return false; const p = aturPeran(peran); return p.s === 'SME' && !p.d; };
+  const agregatRm = (L) => {
+    const g = {};
+    L.forEach((x) => {
+      const k = kunciRm(x[27], x[16]); if (!k) return;
+      const u = users.find((y) => y.npp === k);
+      const o = g[k] || (g[k] = { k, np: /^\d{5}$/.test(k) ? k : '', nm: {}, sg: {}, n: 0, bd: 0, an: 0, tutup: u ? perfTutup(u.peran) : false, peran: u ? u.peran : '' });
+      if (o.tutup && x[6] === 'KUR PMI') return;
+      if (x[16]) o.nm[x[16]] = (o.nm[x[16]] || 0) + 1;
+      if (x[28]) o.sg[x[28]] = (o.sg[x[28]] || 0) + 1;
+      if (x[10] !== 'Aktif') return;
+      o.n++; o.bd += Number(x[8]) || 0; o.an += Number(x[14]) || 0;
+    });
+    const top = (o) => Object.keys(o).sort((a, b) => o[b] - o[a])[0] || '';
+    Object.keys(g).forEach((k) => { const o = g[k]; o.nama = top(o.nm) || k; o.seg = (o.peran ? peranDef(o.peran).s || aturPeran(o.peran).s : '') || top(o.sg); o.bd = Math.round(o.bd); o.an = Math.round(o.an); });
+    return g;
+  };
+  const perfCak = (u) => { if (u.peran === 'Admin') return { semua: true }; const sc = cakupan(u); if (sc.bawah) return { kunci: sc.bawah.slice() }; const df = peranDef(u.peran), at = aturPeran(u.peran); if (df.s || at.s || sc.npp) return { kunci: [u.npp] }; return { semua: true }; };
+  const perfUbah = (u, k) => u.peran === 'Admin' || (/^\d{5}$/.test(k) && (k === u.npp || (cakupan(u).bawah || []).includes(k)));
+  const akhirBulan = (p) => { const [y, m] = p.split('-').map(Number); return iso(new Date(y, m, 0, 12)); };
+  const riwayatDemo = {};                                                   // 'yyyy-MM' → agregat (posisi akhir bulan, dibangkitkan dari data contoh)
+  function perfData(u, d) {
+    const cak = perfCak(u), D = ds(), tgl = D.tgl || HARI, kini = agregatRm(D.rows);
+    const lihat = (k) => cak.semua || cak.kunci.includes(k);
+    const daftar = Object.keys(kini).filter(lihat).map((k) => ({ k, nama: kini[k].nama, seg: kini[k].seg, np: kini[k].np })).sort((a, b) => a.nama.localeCompare(b.nama));
+    if (!cak.semua && cak.kunci.includes(u.npp) && !kini[u.npp]) daftar.push({ k: u.npp, nama: u.nama, seg: peranDef(u.peran).s || '', np: u.npp });
+    let k = String(d.k || ''); if (!daftar.some((x) => x.k === k)) k = daftar.some((x) => x.k === u.npp) ? u.npp : (daftar[0] ? daftar[0].k : '');
+    const per = /^\d{4}-\d{2}$/.test(String(d.periode || '')) ? String(d.periode) : PERIODE;
+    const y0 = Number(tgl.slice(0, 4)), tahun = /^\d{4}$/.test(String(d.tahun || '')) ? String(d.tahun) : String(y0);
+    const res = { daftar, k, periode: per, tahun, tahunAda: [String(y0), String(y0 - 1)], tgl, pipeOto: setting.PERFORMA_PIPELINE_OTO === 'Ya', admin: u.peran === 'Admin', menghitung: false };
+    if (!k) return ok(Object.assign(res, { orang: null }));
+    const x = kini[k] || { np: /^\d{5}$/.test(k) ? k : '', nama: (daftar.find((z) => z.k === k) || {}).nama || k, seg: '', n: 0, bd: 0, an: 0 };
+    const isi = perfIsian[per + '|' + k] || null;
+    const po = res.pipeOto ? pipe.filter((r) => r.np === x.np && r.per === per) : null;
+    const A = { bd: x.bd, an: x.an, n: x.n, pipe: po ? po.reduce((s2, r) => s2 + (Number(r.rc) || 0), 0) : (isi ? isi.pipe : 0), turun: isi ? isi.turun : 0, cair: isi ? isi.cair : 0, opt: isi ? isi.opt : 0 };
+    A.proyeksi = A.bd + A.pipe - A.an - A.turun + A.cair - A.opt; A.selisih = A.proyeksi - A.bd;
+    const bulan = [];
+    for (let m = 1; m <= 12; m++) {
+      const p = tahun + '-' + ('0' + m).slice(-2), b = { p, bd: null, t: '', n: 0 };
+      if (p === tgl.slice(0, 7)) { b.bd = x.bd; b.t = tgl; b.n = x.n; }
+      else if (p < tgl.slice(0, 7) && Number(tahun) >= y0 - 1) {
+        const t = akhirBulan(p), g = riwayatDemo[p] || (riwayatDemo[p] = agregatRm(barisTgl(t, rows)));
+        if (g[k]) { b.bd = g[k].bd; b.t = t; b.n = g[k].n; }
+      }
+      bulan.push(b);
+    }
+    const sky = {};
+    D.rows.forEach((r) => { if (kunciRm(r[27], r[16]) !== k || String(r[25] || '').slice(0, 4) !== tahun || (perfTutup((users.find((z) => z.npp === k) || {}).peran) && r[6] === 'KUR PMI')) return; const h = sky[r[25]] || (sky[r[25]] = [0, 0]); h[0]++; h[1] += Number(r[7]) || 0; });
+    return ok(Object.assign(res, { orang: { k, np: x.np, nama: x.nama, seg: x.seg, peran: (users.find((z) => z.npp === x.np) || {}).peran || '' }, angka: A, pipeInfo: po ? { n: po.length } : null,
+      isian: isi ? Object.assign({}, isi, { oleh: String(isi.oleh || '').replace(/^\d+\s+/, '') }) : null, bolehUbah: perfUbah(u, k), bulan,
+      skyline: Object.keys(sky).sort().map((t) => [t, sky[t][0], Math.round(sky[t][1])]) }));
+  }
   // v1.7: kebijakan sandi demo (riwayat & penguncian bertingkat) — sama dengan server
   const SANDI_HARI = 30;
   const sisaHari = (c) => (c && c.pa ? Math.max(0, SANDI_HARI - Math.floor((Date.now() - c.pa) / 864e5)) : null);
@@ -298,7 +353,7 @@ window.DemoAPI = (() => {
     berangkat: '2026-12-0' + (i + 3), slik: 'ditemukan riwayat fasilitas kredit di Bank Contoh Outs. Rp. 0,- (lunas) dengan status lancar.', alamat: 'Jl. Contoh No. ' + (i + 1) + ', Kec. Contoh, Kab. Contoh', nopak: 'DEMO/4/KUR PMI/' + String(101 + i) + '/2026', tglpak: '2026-11-17', tglmohon: '2026-11-12', lain: 0 } }));
   const MENU_PERAN = ['dashboard', 'kualitas', 'debitur', 'risiko', 'pipeline', 'blast', 'template', 'log', 'analisa'];
   const peranAkses = () => { try { return JSON.parse(setting.PERAN_AKSES) || {}; } catch (e) { return {}; } };
-  const menuPeran = (p) => (p === 'Admin' ? MENU_PERAN.concat(['juklak', 'pengguna', 'pengaturan']) : (peranAkses()[p] || null) ? peranAkses()[p].concat(['juklak', 'pengaturan']) : []);   // v1.14: + juklak (semua peran)
+  const menuPeran = (p) => (p === 'Admin' ? MENU_PERAN.concat(['performance', 'juklak', 'pengguna', 'pengaturan']) : (peranAkses()[p] || null) ? peranAkses()[p].concat(['performance', 'juklak', 'pengaturan']) : []);   // v1.14: + juklak (semua peran)
   const labelPeran = (p) => (p === 'Admin' ? 'Super Admin' : p);
   const normPt = (v) => String(v || '').toLowerCase().replace(/^\s*p\.?\s*t\.?\s+/, '').replace(/[^a-z0-9]/g, '');
   // 1 akun = 1 perangkat: id sesi terakhir per NPP (disimpan di browser ini)
@@ -443,7 +498,7 @@ window.DemoAPI = (() => {
     'analisa.pak.konfig': ['analisa'], 'analisa.pak.simpan': 'A', 'import.info': 'A', 'import.peta': 'A', 'import.peta.simpan': 'A',
     'analisa.pak.docs': 'A', 'akses.info': 'A', 'akses.simpan': 'A', 'akses.cek': 'A', 'pmi.pt.info': 'A', 'pmi.pt.baca': 'A', 'pmi.pt.simpan': 'A', 'pmi.pt.hapus': 'A',
     'cache.refresh': 'A', 'data.tanggal.hapus': 'A', 'analisa.data.ubah': ['analisa'], 'pipeline.list': ['pipeline'], 'pipeline.simpan': ['pipeline'], 'pipeline.hapus': ['pipeline'],   // v1.7
-    'juklak.unggah': 'A', 'juklak.hapus': 'A'                                                        // v1.14 (list & ambil: semua peran)
+    'juklak.unggah': 'A', 'juklak.hapus': 'A', 'performa.setel': 'A', 'performa.riwayat': 'A'                                                        // v1.14 (list & ambil: semua peran)
   };
   const boleh = (u, a) => { const r = ROLES[a]; if (!r || u.peran === 'Admin') return true; if (r === 'A') return false; const m = menuPeran(u.peran); return r.some((x) => m.includes(x)); };
 
@@ -1000,6 +1055,29 @@ window.DemoAPI = (() => {
         const f = juklak.splice(i, 1)[0];
         return ok({ files: juklakDaftar() }, 'Berkas "' + f.nama + '" dihapus dari folder Juklak ' + f.seg + '.');
       }
+      // ----- v1.16 Performance
+      case 'performa.data': return perfData(u, d);
+      case 'performa.simpan': {
+        const k = String(d.k || ''), per = String(d.periode || '');
+        if (!/^\d{4}-\d{2}$/.test(per)) return fail('Periode tidak valid.', 'VALIDATION');
+        if (!/^\d{5}$/.test(k)) return fail('Isian hanya untuk RM / PRM / ARM yang memiliki NPP.', 'VALIDATION');
+        const c = perfCak(u);
+        if (!(c.semua || c.kunci.includes(k)) || !perfUbah(u, k)) return fail('Anda tidak boleh mengubah isian Performance NPP ini.', 'FORBIDDEN');
+        const lama = perfIsian[per + '|' + k] || { pipe: 0, turun: 0, cair: 0, opt: 0 }, baru = Object.assign({}, lama), salah = [];
+        ['pipe', 'turun', 'cair', 'opt'].forEach((f) => {
+          if ((f === 'pipe' && setting.PERFORMA_PIPELINE_OTO === 'Ya') || d[f] === undefined) return;
+          const v = d[f] === '' || d[f] === null ? 0 : Number(d[f]);
+          if (!isFinite(v) || v < 0 || v > 1e15) salah.push(f); else baru[f] = Math.round(v);
+        });
+        if (salah.length) return fail('Nilai tidak valid (angka ≥ 0).', 'VALIDATION');
+        perfIsian[per + '|' + k] = Object.assign(baru, { t: Date.now(), oleh: u.npp + ' ' + u.nama });
+        const r = perfData(u, { k, periode: per, tahun: d.tahun }); r.message = 'Isian Performance ' + per + ' disimpan.'; return r;
+      }
+      case 'performa.setel': {
+        setting.PERFORMA_PIPELINE_OTO = d.pipeOto ? 'Ya' : 'Tidak';
+        const r = perfData(u, d); r.message = 'Pipeline Performance ' + (d.pipeOto ? 'diambil otomatis dari menu Pipeline (Rencana Pencairan).' : 'diisi manual.'); return r;
+      }
+      case 'performa.riwayat': return fail('Mode demo: fitur ini membaca spreadsheet base data lama di Google Sheets, sehingga hanya tersedia setelah aplikasi terhubung ke server.', 'VALIDATION');
       case 'import.info': {
         if (!String(d.sumber || '').trim()) return fail('Tempel URL atau ID spreadsheet sumber.');
         return ok({ nama: 'Rekap Cabang (demo)', id: 'demo', sheets: [

@@ -1,10 +1,93 @@
-# Panduan Instalasi FinSight v1.15.0
+# Panduan Instalasi FinSight v1.16.0
 
 Monitoring Portofolio Kredit & Penagihan — Google Apps Script (backend REST API) + frontend PWA (GitHub Pages / Vercel) + Cloudflare Worker (wajib sejak v1.12) & Turnstile (opsional, disarankan)
 
 ---
 
-## ⬆️ Upgrade ke v1.15.0 (dari v1.14.0)
+## ⬆️ Upgrade ke v1.16.0 (dari v1.15.0 / v1.14.0)
+
+Data debitur, sheet & kolom lama, akun, kata sandi, authenticator, token Fonnte, logo, URL `/exec`, **Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` tidak berubah.** Pengguna **tidak** perlu login ulang. Fitur lain di luar daftar di bawah tidak diubah.
+
+> **Belum memasang v1.15.0?** Langkah di bawah sudah mencakup semua perubahan v1.15.0 (Juklak tanpa jeda, PDF paralel, RM tanpa KUR PMI) — cukup jalankan langkah v1.16.0 ini.
+
+**Yang baru di v1.16.0 — menu Performance** (di bawah *Pipeline*, terbuka untuk semua peran)
+
+| # | Bagian | Isi |
+|---|---|---|
+| 1 | **Siapa melihat siapa** | **RM** & **PRM / ARM** → hanya performa **miliknya sendiri**. **BBM, Branch Manager, SME Credit Risk** (atasan) → dirinya & **bawahannya** (pilih nama). **Super Admin** & peran tanpa batasan data → semua RM / PRM / ARM. |
+| 2 | **Nama & pengelompokan** | Per **NPP** (kolom `NPP_RM`); nama diambil dari kolom header **`RM`** sheet Debitur (nama terbanyak per NPP). Baris tanpa NPP dikelompokkan per nama RM. |
+| 3 | **Kartu angka** | **Baki Debet** (posisi Tgl_Data terbaru) • **Pipeline** • **Angsuran** (jumlah kolom `Angsuran` semua debitur aktif NPP itu, **apa adanya** — angka di base data = pokok + bunga) • **Penurunan** • **Pencairan Eksisting** • **Optimalisasi** • **Proyeksi BD** = Baki Debet + Pipeline − Angsuran − Penurunan + Pencairan Eksisting − Optimalisasi • **Proyeksi BD vs Baki Debet** = Proyeksi BD − Baki Debet (hijau naik / merah turun). |
+| 4 | **Isian manual per bulan** | Pipeline (bila tidak otomatis), Penurunan, Pencairan Eksisting, Optimalisasi. Diisi **pemilik NPP**, **atasannya**, atau **Super Admin**; kartu berubah langsung saat mengetik (pratinjau), lalu **Simpan isian**. Tercatat di Audit_Log (`UBAH_PERFORMANCE`). |
+| 5 | **Pipeline otomatis** | Saklar khusus **Super Admin** di kartu isian: ON → Pipeline = jumlah **Rencana Pencairan** di menu Pipeline (NPP & periode yang sama, SME & SBP). OFF → diisi manual. |
+| 6 | **Grafik Jan–Des** | Baki Debet **akhir tiap bulan** (posisi Tgl_Data terakhir di bulan itu) + garis putus-putus **Baki Debet terbaru**; kursor / ketuk titik → nilai bulan itu & selisihnya dengan posisi terbaru. Pilih tahun di kanan atas. Ada tabel *Lihat angka per bulan*. |
+| 7 | **Contribution Skyline** | Kota 3D: 1 bangunan = 1 hari; tinggi = **Maks Kredit yang cair** hari itu (dari **Tgl Booking** debitur NPP itu di base data terbaru). Ringkasan: total pencairan, jumlah debitur cair, hari pencairan, hari tertinggi. |
+| 8 | **KUR PMI** | Dihitung untuk **PRM / ARM** (dan atasan / Super Admin); **tidak** dihitung untuk **RM** (segmen SME) — sama dengan aturan v1.15. |
+
+**Riwayat Baki Debet (grafik Jan–Des)**
+- **Otomatis:** pemicu *warmupCache* (tiap 5 menit) mencatat posisi Baki Debet per RM untuk **setiap bulan yang ada di kolom Tgl_Data** sheet Debitur (tanggal terakhir tiap bulan) ke sheet **`Riwayat_RM`**. Bulan yang sudah tercatat tidak dihitung ulang, kecuali ada Tgl_Data yang lebih baru di bulan itu. Riwayat tetap tersimpan walau baris tanggal lama dihapus dari sheet Debitur.
+- **Bulan sebelum v1.16 dipasang (mis. Jan–Nov 2026):** Super Admin → menu **Performance** → **Riwayat bulan lalu** → tempel link spreadsheet **base data akhir bulan lama** (format kolom sama dengan import Base Data; nama sheet opsional) → **Pindai** (cek bulan yang terbaca) → **Simpan riwayat**. File itu **hanya dibaca & dihitung** — sheet Debitur **tidak diubah**. Bila base data lama tidak punya kolom Tgl_Data, isi kolom **Periode**. Ulangi untuk tiap file / bulan.
+
+**Struktur database baru**
+
+| Lokasi | Tambahan | Keterangan |
+|---|---|---|
+| Spreadsheet database | Sheet baru **`Riwayat_RM`** | `Periode` (yyyy-MM), `Tgl_Data`, `NPP_RM`, `Nama_RM`, `Segmen`, `Jumlah_Debitur`, `Baki_Debet`, `Angsuran`, `Sumber` (Otomatis / Unggah), `Diperbarui`. **Dibuat otomatis.** Jangan diubah manual (bila terpaksa, hapus baris satu bulan → dihitung ulang otomatis bila bulan itu masih ada di sheet Debitur). |
+| Spreadsheet database | Sheet baru **`Performance`** | `Periode`, `NPP_RM`, `Nama_RM`, `Pipeline`, `Penurunan`, `Pencairan_Eksisting`, `Optimalisasi`, `Diperbarui`, `Oleh`. **Dibuat otomatis** saat isian pertama disimpan. |
+| Sheet `Pengaturan` | Kunci **`PERFORMA_PIPELINE_OTO`** | `Ya` / `Tidak` — diatur lewat saklar di menu Performance. |
+
+Tidak ada kolom baru di sheet lama. Izin Google tidak bertambah.
+
+**Hasil ukur (mode demo, latensi buatan 1 detik per panggilan server)**
+
+| Momen | Hasil |
+|---|---|
+| Buka Performance pertama kali (setelah aplikasi terbuka) | **74 ms, 0 panggilan** (data ikut muat latar saat aplikasi dibuka) |
+| Ganti ke RM lain yang belum pernah dibuka | 1.174 ms, 1 panggilan |
+| Kembali ke RM sebelumnya / pindah menu lalu kembali | 64–101 ms, 0 panggilan |
+| Simpan isian → kartu & grafik terbarui | 1 panggilan (data terbaru ikut dalam jawaban simpan) |
+
+**A. Backend (Apps Script)** — berkas berubah: `Kode`, `Data`, `Akses`, `Juklak`, **berkas baru `Performa`** (berkas lain **tidak berubah**).
+
+1. Di PowerShell:
+   ```powershell
+   cd "…\finsight-backend\gas"
+   clasp.cmd push
+   ```
+   Pastikan daftar *Pushed* memuat **Performa.js**. (Atau manual: ganti **seluruh isi** `Kode`, `Data`, `Akses`, `Juklak`, lalu **+ → Skrip → beri nama `Performa`** dan tempel isi `Performa.js` → Simpan.)
+2. **Deploy → Kelola deployment → ✏️ Edit → Versi: Versi baru → Deploy.** URL `/exec` tetap sama. Tidak perlu menjalankan `setupAppEnvironment`.
+3. **(Disarankan, sekali)** Di editor Apps Script pilih fungsi **`hitungRiwayatPerforma`** → **Jalankan** → lihat log *Riwayat Performance: … bulan dihitung*. Tanpa langkah ini, riwayat tetap dihitung otomatis oleh pemicu warmup dalam ±5–10 menit.
+
+**B. Frontend (Vercel / GitHub Pages)** — berkas berubah: `index.html`, `sw.js`, `css/style.css`, `js/app.js`, `js/demo.js`, **berkas baru `js/performa.js`**, `PANDUAN-INSTALASI.md` (+ dari v1.15: `js/api.js`, `js/juklak.js`, `js/pakui.js`).
+
+1. Di PowerShell (folder repository frontend):
+   ```powershell
+   git add index.html sw.js css/style.css js/api.js js/app.js js/juklak.js js/pakui.js js/demo.js js/performa.js PANDUAN-INSTALASI.md
+   git commit -m "FinSight v1.16.0 - menu Performance RM / PRM-ARM"
+   git push
+   ```
+2. Tunggu Vercel **Ready** → buka **https://finsightbbjba.vercel.app/sw.js** harus tertulis `finsight-v1.16.0` → buka aplikasi → **Ctrl+Shift+R** → footer **v1.16.0**.
+
+> **Urutan wajib: backend dulu, baru frontend.** Bila frontend tayang lebih dulu, menu Performance menampilkan pesan *server belum v1.16.0* (fitur lain tetap normal).
+
+**C. Cloudflare Worker** — **tidak berubah**.
+
+**D. Setelah upgrade (Super Admin)**
+
+| # | Tugas | Di mana |
+|---|---|---|
+| 1 | Jalankan `hitungRiwayatPerforma` sekali | Editor Apps Script (langkah A.3) |
+| 2 | Lengkapi riwayat bulan-bulan sebelum v1.16 | Performance → **Riwayat bulan lalu** → link base data akhir bulan lama → Pindai → Simpan |
+| 3 | Tentukan sumber Pipeline | Performance → kartu isian → saklar **Pipeline otomatis** (ON = Rencana Pencairan menu Pipeline) |
+| 4 | Cek dari akun RM & PRM | Login akun uji → menu **Performance** → hanya nama sendiri; isi Penurunan → Proyeksi berubah → Simpan |
+
+> **Catatan v1.16**
+> - **Angsuran** dipakai **apa adanya** dari kolom `Angsuran` (berisi pokok + bunga sesuai base data), sesuai keputusan. Karena baki debet hanya turun sebesar pokok, Proyeksi BD sedikit lebih rendah dari posisi riil (±porsi bunga sebulan).
+> - **Skyline** dihitung dari debitur yang **masih ada di base data terbaru**; kredit yang sudah lunas & tidak ada lagi di base data tidak ikut.
+> - Menu **Performance** selalu terbuka untuk semua peran (seperti Juklak) — isinya otomatis sesuai hak lihat, sehingga tidak muncul di daftar centang *Peran & Hak Akses Menu*.
+> - **Uji otomatis backend** (repository backend): `node test/v116.test.js` → **65 lulus**; `node test/v115.test.js` → **37 lulus**; `node test/v114.test.js` → **47 lulus**; `node test/v113.test.js` → **48 lulus**; `node test/tahap-a.test.js` → **146 lulus**.
+
+<details>
+<summary><b>Riwayat: upgrade v1.15.0 (dari v1.14.0) — Juklak tanpa jeda, PDF paralel, RM tanpa KUR PMI</b></summary>
 
 Data debitur, sheet & kolom, akun, kata sandi, authenticator, token Fonnte, logo, URL `/exec`, **Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` tidak berubah.** Pengguna **tidak** perlu login ulang. **Tidak ada sheet, kolom, atau Properti skrip baru.** Fitur lain di luar daftar di bawah tidak diubah.
 
@@ -72,6 +155,8 @@ Data debitur, sheet & kolom, akun, kata sandi, authenticator, token Fonnte, logo
 > - Menu **Analisa** (Perangkat Analisa KUR PMI) tetap mengikuti centang di **Pengguna & Peran → Peran & Hak Akses Menu**; matikan centang *Analisa* untuk peran RM bila tidak diperlukan.
 > - PDF Juklak yang sudah dibuka disimpan **hanya selama sesi** di perangkat itu (maks. 6 PDF) dan **dihapus otomatis saat keluar** / keluar otomatis karena tidak aktif.
 > - **Uji otomatis backend** (repository backend): `node test/v115.test.js` → **37 lulus**; `node test/v114.test.js` → **47 lulus**; `node test/v113.test.js` → **48 lulus**; `node test/tahap-a.test.js` → **146 lulus**.
+
+</details>
 
 <details>
 <summary><b>Riwayat: upgrade v1.14.0 (dari v1.13.2) — Juklak SME/SBP, navigasi bawah pil, perbaikan tampilan HP</b></summary>
@@ -1471,6 +1556,22 @@ Menu **Juklak** menyimpan petunjuk pelaksanaan kredit dalam bentuk **PDF** di 2 
 
 ---
 
+## 6f. Performance (v1.16)
+
+Menu **Performance** menampilkan pergerakan Baki Debet & proyeksi per **RM** (SME) dan **PRM / ARM** (SBP).
+
+| Siapa | Melihat | Mengubah isian |
+|---|---|---|
+| RM, PRM / ARM | Miliknya sendiri | Miliknya sendiri |
+| BBM, Branch Manager, SME Credit Risk (atasan) | Dirinya & bawahannya | Bawahannya |
+| Super Admin | Semua | Semua + saklar Pipeline otomatis + Riwayat bulan lalu |
+
+- **Proyeksi BD** = Baki Debet + Pipeline − Angsuran − Penurunan + Pencairan Eksisting − Optimalisasi. **Proyeksi BD vs Baki Debet** = Proyeksi BD − Baki Debet.
+- **Riwayat bulanan** tersimpan di sheet `Riwayat_RM` (otomatis dari base data, atau dari base data lama lewat *Riwayat bulan lalu*); **isian** di sheet `Performance` (per bulan, per NPP).
+- Perubahan manual langsung di kedua sheet itu terbaca otomatis (tidak memuat ulang data debitur).
+
+---
+
 ## 7. Sinkronisasi hampir real-time & pemicu otomatis
 
 | Pemicu | Jadwal | Fungsi |
@@ -1558,6 +1659,9 @@ Browser memeriksa versi data setiap 30 detik (Pengaturan → `POLLING_DETIK`, 15
 | Juklak hanya PDF (v1.14) | Unggah gambar / berkas Word yang diganti nama `.pdf`, atau PDF > 6 MB | Ditolak dengan pesan; tidak ada berkas baru |
 | Juklak cepat (v1.15) | Login → tunggu 2 detik → klik menu Juklak; buka PDF → tutup tab → buka lagi | Menu tampil seketika (tanpa *Memuat Juklak…*); pembukaan PDF kedua seketika; di HP Android PDF langsung terunduh |
 | RM tanpa KUR PMI (v1.15) | Login akun RM → Dashboard, Daftar Debitur, Kualitas, cari nama debitur KUR PMI | Tidak ada debitur/produk KUR PMI; akun PRM / ARM tetap melihat KUR PMI |
+| Performance RM (v1.16) | Login RM → menu Performance | Hanya nama sendiri; Baki Debet = debitur aktif miliknya (tanpa KUR PMI); isi Penurunan → Proyeksi berubah; Simpan → tersimpan di sheet `Performance` |
+| Performance atasan & Super Admin (v1.16) | Login BBM / Super Admin → pilih nama → ubah isian; Super Admin nyalakan *Pipeline otomatis* | Atasan hanya melihat bawahannya; Pipeline = jumlah Rencana Pencairan menu Pipeline bulan itu |
+| Riwayat Jan–Des (v1.16) | Super Admin → Riwayat bulan lalu → link base data lama → Pindai → Simpan | Grafik bulan itu terisi; sheet Debitur tidak berubah |
 | Tampilan HP (v1.14) | HP: Dashboard, Daftar Debitur, Pipeline, Pengaturan → Profil | Posisi data sejajar produk / Unduh; kolom Nama Debitur di tabel Prioritas Tindakan beku; kotak Pipeline 2 per baris; aturan sandi rapi |
 | Daftar Debitur (v1.8) | Daftar Debitur → SME → filter Kol. 1 | 5 kotak: Total Debitur = "Total: N debitur", Total Baki Debet, Lancar, Perhatian, NPL; rapi di HP (2 + 3 kotak) |
 | KUR PMI tanpa filter (v1.8) | Saklar ON, login PRM/ARM 67221 | KUR PMI milik NPP 53221 ikut tampil (dan sebaliknya); produk lain tetap NPP sendiri; saklar OFF → hanya miliknya |
@@ -1592,6 +1696,9 @@ Browser memeriksa versi data setiap 30 detik (Pengaturan → `POLLING_DETIK`, 15
 | Popup *"Respons server tidak valid. Periksa deployment Apps Script (akses "Anyone")"* saat Import (v1.7) | Import lama membaca seluruh kolom & baris berulang sehingga Apps Script kehabisan waktu | Upgrade backend ke v1.8 (langkah A) — bukan masalah akses deployment |
 | PRM / ARM melihat debitur KUR PMI milik NPP lain (v1.8) | Saklar **KUR PMI tampil untuk semua peran** = ON (bawaan) | Normal. Bila tidak dikehendaki: Akses Data → matikan saklar → Simpan. (Sejak v1.15 peran **RM / segmen SME** tidak pernah melihat KUR PMI.) |
 | RM masih melihat KUR PMI setelah upgrade (v1.15) | Backend belum *Versi baru* v1.15, atau peran akun itu di Akses Data bukan segmen SME | Lakukan langkah backend v1.15 (Deploy → Versi baru); cek **Pengaturan → Akses Data** peran tersebut = segmen **SME** |
+| Menu Performance: "Server FinSight belum diperbarui ke v1.16.0" (v1.16) | Frontend v1.16 tetapi backend lama / `Performa.js` belum ter-push | Lakukan langkah backend v1.16 (pastikan **Performa.js** ikut ter-push) → Deploy → Versi baru |
+| Grafik Performance bulan lalu kosong (v1.16) | Bulan itu tidak ada di kolom Tgl_Data sheet Debitur / riwayat belum dihitung | Tunggu ±5–10 menit (pemicu warmup) atau jalankan `hitungRiwayatPerforma`; untuk bulan sebelum v1.16 pakai **Riwayat bulan lalu** |
+| RM tidak menemukan datanya di Performance (v1.16) | NPP akun tidak sama dengan isi kolom `NPP_RM` base data | Samakan NPP di Pengguna & Peran dengan kolom NPP_RM (5 digit) |
 | "Aplikasi belum di-setup" | `setupAppEnvironment` belum dijalankan | Jalankan dari editor |
 | Kode authenticator selalu salah | Jam HP tidak otomatis | Aktifkan *tanggal & waktu otomatis* di HP |
 | "QR sudah tidak berlaku" saat aktivasi | QR baru dibuat di jendela/HP lain, atau lewat 3 menit | Masuk ulang / klik **Buat QR baru**, lalu pindai QR terbaru saja |

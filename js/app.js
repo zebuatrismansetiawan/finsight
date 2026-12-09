@@ -23,7 +23,7 @@ const RUTE_INDUK = { 'debitur-pmi': 'debitur' };              // sub-page mengik
 const labelPeran = (p) => (p === 'Admin' ? 'Super Admin' : p === 'RM' ? 'RM - Relationship Manager' : p || '');
 const MENU = [
   ['dashboard', 'Dashboard', 'dashboard'], ['kualitas', 'Kualitas Kredit (Kol. 1-5)', 'pie'], ['debitur', 'Daftar Debitur', 'users'],
-  ['risiko', 'Penagihan', 'alert'], ['pipeline', 'Pipeline', 'kanban'], ['blast', 'WA Blast', 'send'], ['template', 'Template WA', 'template'],
+  ['risiko', 'Penagihan', 'alert'], ['pipeline', 'Pipeline', 'kanban'], ['performance', 'Performance', 'up'], ['blast', 'WA Blast', 'send'], ['template', 'Template WA', 'template'],
   ['log', 'Log Blast', 'history'], ['analisa', 'Analisa', 'scroll'], ['juklak', 'Juklak', 'bookopen'], ['pengguna', 'Pengguna & Peran', 'shield'], ['pengaturan', 'Pengaturan', 'settings']
 ];
 const KOL = {
@@ -194,7 +194,7 @@ const SEG = (() => {
 // ============================================================================
 //  APLIKASI
 // ============================================================================
-const VERSI_APP = '1.15.0';   // versi frontend (config.js milik Anda tidak perlu diubah)
+const VERSI_APP = '1.16.0';   // versi frontend (config.js milik Anda tidak perlu diubah)
 const App = (() => {
   const { $, $$, esc, ic } = U;
   let halaman = 'dashboard';
@@ -221,7 +221,11 @@ const App = (() => {
     } catch (e) { return false; }
   }
   /** v1.11.1: hapus cache dataset & token sesi (sessionStorage + sisa versi lama di localStorage). */
-  function hapusLokal() { DSC.clear(); Api.bersihkanSesiLokal(); if (typeof JkSesi !== 'undefined') JkSesi.hapus(); }   // v1.15: + daftar & PDF Juklak sesi
+  function hapusLokal() {
+    DSC.clear(); Api.bersihkanSesiLokal();
+    if (typeof JkSesi !== 'undefined') JkSesi.hapus();                                   // v1.15: + daftar & PDF Juklak sesi
+    if (typeof PERF !== 'undefined') { PERF.c.clear(); Object.assign(PERF, { k: '', tahun: '', per: '', isi: null, skPilih: '' }); }   // v1.16: data Performance
+  }
   /** v1.11.1: saat login berhasil, buang cache dataset milik NPP lain. */
   function hapusCacheLain(npp) {
     const milik = 'fs_cache_' + (Api.DEMO ? 'demo_' : '') + npp;
@@ -331,8 +335,14 @@ const App = (() => {
     // v1.15: menu Juklak terbuka instan (daftar ikut batch yang sama; tetap 1 eksekusi server)
     const jk = typeof JUKLAK !== 'undefined' && boleh('juklak') && !JUKLAK.muat && (!JUKLAK.data || Date.now() - JUKLAK.t > 60000);
     if (jk) { calls.push({ action: 'juklak.list', data: {} }); JUKLAK.muat = true; }
+    const iJk = calls.length - 1;
+    // v1.16: menu Performance terbuka instan (data diri sendiri / orang pertama dalam cakupan) — batch yang sama
+    const P0 = { k: '', tahun: '', periode: '' };
+    const pf = typeof PerfData !== 'undefined' && boleh('performance') && !PerfData.ambil(P0) && !PerfData.sedang(P0);
+    if (pf) calls.push({ action: 'performa.data', data: P0 });
     const r = await Api.batch(calls);
-    if (jk) { JUKLAK.muat = false; Pages.juklak.terima(r.success ? r.data.results[calls.length - 1] : r, true); }
+    if (jk) { JUKLAK.muat = false; Pages.juklak.terima(r.success ? r.data.results[iJk] : r, true); }
+    if (pf && r.success) Pages.performance.terima(P0, r.data.results[calls.length - 1], true);
     if (!r.success) return;
     const [lg, us, st, tp, bs] = r.data.results;
     const pl = pipa ? r.data.results[iPl] : null;
@@ -390,7 +400,7 @@ const App = (() => {
     if (S.me.peran === 'Admin') return MENU.map((m) => m[0]);
     if (Array.isArray(S.akses)) return S.akses;
     let m = {}; try { m = JSON.parse(S.setting.PERAN_AKSES || '{}') || {}; } catch (e) { m = {}; }
-    return (m[S.me.peran] || []).concat(['juklak', 'pengaturan']);      // v1.14: Juklak terbuka untuk semua peran
+    return (m[S.me.peran] || []).concat(['performance', 'juklak', 'pengaturan']);      // v1.14: Juklak; v1.16: Performance — semua peran
   }
   const boleh = (p) => !!S.me && aksesKu().includes(RUTE_INDUK[p] || p);
   /** Pasang logo kustom juga sebagai ikon tab browser (favicon) & ikon pintasan iOS.
@@ -1138,6 +1148,7 @@ const App = (() => {
       const id = a.getAttribute('href').slice(2).split(/[?/]/)[0];
       if (id === 'juklak' && typeof JUKLAK !== 'undefined' && !JUKLAK.data && !JUKLAK.muat && boleh('juklak')) Pages.juklak.muatData();
       else if (id === 'analisa' && typeof PKU !== 'undefined' && !PKU.k && !PKU.muat && boleh('analisa') && (typeof AN === 'undefined' || AN.jenis === 'pak')) PAKUI.muatAwal();
+      else if (id === 'performance' && typeof PerfData !== 'undefined' && boleh('performance') && !PerfData.ambil() && !PerfData.sedang()) PerfData.muat(null, true);   // v1.16
     };
     ['pointerover', 'touchstart', 'focusin'].forEach((ev) => document.addEventListener(ev, niatMenu, { passive: true }));
     document.addEventListener('click', async (e) => {
