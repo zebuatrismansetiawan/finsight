@@ -1,10 +1,80 @@
-# Panduan Instalasi FinSight v1.14.0
+# Panduan Instalasi FinSight v1.15.0
 
 Monitoring Portofolio Kredit & Penagihan — Google Apps Script (backend REST API) + frontend PWA (GitHub Pages / Vercel) + Cloudflare Worker (wajib sejak v1.12) & Turnstile (opsional, disarankan)
 
 ---
 
-## ⬆️ Upgrade ke v1.14.0 (dari v1.13.2)
+## ⬆️ Upgrade ke v1.15.0 (dari v1.14.0)
+
+Data debitur, sheet & kolom, akun, kata sandi, authenticator, token Fonnte, logo, URL `/exec`, **Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` tidak berubah.** Pengguna **tidak** perlu login ulang. **Tidak ada sheet, kolom, atau Properti skrip baru.** Fitur lain di luar daftar di bawah tidak diubah.
+
+**Yang berubah di v1.15.0**
+
+| # | Perubahan |
+|---|---|
+| 1 | **Juklak:** tombol **Unggah PDF** di kepala halaman (dan di folder kosong) **dihapus** — unggah cukup lewat tombol **+** pada folder (Super Admin). |
+| 2 | **Juklak tanpa jeda:** daftar Juklak ikut dimuat di belakang layar saat aplikasi dibuka (dalam 1 permintaan gabungan yang sudah ada) dan disimpan selama sesi → menu Juklak terbuka **seketika**, juga setelah F5. |
+| 3 | **Buka PDF lebih cepat:** PDF diambil **paralel per bagian** (±900 KB per bagian, maks. 8), mulai diambil saat kursor/jari menyentuh berkas atau saat folder dibuka, dan disimpan selama sesi (buka ulang & setelah F5 = seketika). Tab pemuat menampilkan **persen**; tombol **Unduh** juga. **HP tanpa penampil PDF bawaan (mis. Chrome Android)** → PDF langsung **diunduh**, tidak lagi tertahan di tab *Memuat…*. |
+| 4 | **Analisa** dibuka pertama kali: format & data analisa diambil dalam **1 permintaan** (sebelumnya 2 berurutan). |
+| 5 | **KUR PMI tidak ditampilkan untuk peran RM** (peran ber-segmen **SME**): tidak muncul di Dashboard, Kualitas, Daftar Debitur, Penagihan, daftar produk, menu *Daftar Debitur → SBP → KUR PMI*, maupun pencarian — **meskipun** saklar *KUR PMI tampil untuk semua peran* = ON dan meskipun debiturnya tercatat atas NPP RM tersebut. PRM / ARM, BBM, Branch Manager, SME Credit Risk & Super Admin **tidak berubah**. |
+
+**Hasil ukur (mode demo, latensi buatan 1 detik per panggilan server seperti GAS; PDF uji = PDF sintetis 3 MB)**
+
+| Momen | v1.14.0 | v1.15.0 |
+|---|---|---|
+| Buka menu Juklak pertama kali (setelah aplikasi terbuka) | 1.118 ms, 1 panggilan | **50 ms, 0 panggilan** |
+| Klik Juklak sesaat setelah login | 1.221 ms, 2 panggilan | 431 ms, 1 panggilan (menumpang muat latar) |
+| Buka Analisa pertama kali | 2.305 ms, 2 panggilan berurutan | 1.232 ms, **1 panggilan** |
+| Buka PDF 3 MB pertama kali | 4.005 ms | **1.911 ms** (4 bagian paralel) |
+| Buka PDF 3 MB, kursor di atas berkas 300 ms sebelum klik | 4.019 ms | **1.571 ms** |
+| Buka PDF yang sama setelah F5 | 3.987 ms | **36 ms, 0 panggilan** |
+| Kembali ke menu yang pernah dibuka | 43–48 ms | 36–37 ms |
+
+> Angka PDF memakai model kecepatan 1,5 MB/detik per eksekusi GAS. Di produksi angka mutlaknya bergantung pada jaringan & ukuran PDF, tetapi perbandingannya sama: PDF besar ±2× lebih cepat saat dibuka pertama, dan seketika saat dibuka ulang dalam sesi yang sama.
+
+**A. Backend (Apps Script)** — berkas berubah: `Kode`, `Data`, `Akses`, `Juklak` (berkas lain **tidak berubah**).
+
+1. Di PowerShell:
+   ```powershell
+   cd "…\finsight-backend\gas"
+   clasp.cmd push
+   ```
+   (Atau manual: ganti **seluruh isi** skrip `Kode`, `Data`, `Akses`, `Juklak` dengan isi berkas `.js` yang baru → Simpan.)
+2. **Deploy → Kelola deployment → ✏️ Edit → Versi: Versi baru → Deploy.** URL `/exec` tetap sama. Tidak perlu menjalankan `setupAppEnvironment`.
+
+**B. Frontend (Vercel / GitHub Pages)** — berkas berubah: `index.html`, `sw.js`, `js/api.js`, `js/app.js`, `js/juklak.js`, `js/pakui.js`, `js/demo.js`, `PANDUAN-INSTALASI.md`.
+
+1. Di PowerShell (folder repository frontend):
+   ```powershell
+   git add index.html sw.js js/api.js js/app.js js/juklak.js js/pakui.js js/demo.js PANDUAN-INSTALASI.md
+   git commit -m "FinSight v1.15.0 - Juklak tanpa jeda, PDF paralel, RM tanpa KUR PMI"
+   git push
+   ```
+2. Tunggu Vercel **Ready** → buka **https://finsightbbjba.vercel.app/sw.js** harus tertulis `finsight-v1.15.0` → buka aplikasi → **Ctrl+Shift+R** → footer **v1.15.0**.
+
+> **Urutan wajib: backend dulu, baru frontend.** Frontend v1.15 tetap berjalan dengan backend v1.14 (PDF diambil utuh seperti sebelumnya), tetapi KUR PMI untuk RM baru tersaring setelah backend v1.15 aktif.
+
+**C. Cloudflare Worker** — **tidak berubah**.
+
+**D. Cek setelah upgrade**
+
+| # | Cek | Hasil yang diharapkan |
+|---|---|---|
+| 1 | Login akun **RM** → Dashboard, Daftar Debitur, Kualitas | Tidak ada produk / debitur **KUR PMI**; menu *Daftar Debitur* tidak memuat tautan *KUR PMI* |
+| 2 | Login akun **PRM / ARM** | KUR PMI tetap tampil seperti biasa |
+| 3 | Menu **Juklak** (Super Admin) | Tidak ada tombol *Unggah PDF*; tombol **+** pada folder tetap ada |
+| 4 | Buka PDF Juklak di laptop, lalu tutup tab & buka lagi | Tab pemuat menampilkan persen; pembukaan kedua seketika |
+| 5 | Buka PDF Juklak di HP Android | PDF langsung terunduh (buka dari notifikasi / folder *Download*) |
+
+> **Catatan v1.15**
+> - Yang dimaksud **peran RM** = peran yang di **Pengaturan → Akses Data** bersegmen **SME** (bawaan: *RM / Relationship Manager*). Peran downliner (BBM, Branch Manager, SME Credit Risk) tetap melihat KUR PMI bawahannya.
+> - Saat pertama login setelah upgrade, akun RM memuat ulang data sekali (versi data RM berganti agar data lama yang masih memuat KUR PMI tidak dipakai lagi).
+> - Menu **Analisa** (Perangkat Analisa KUR PMI) tetap mengikuti centang di **Pengguna & Peran → Peran & Hak Akses Menu**; matikan centang *Analisa* untuk peran RM bila tidak diperlukan.
+> - PDF Juklak yang sudah dibuka disimpan **hanya selama sesi** di perangkat itu (maks. 6 PDF) dan **dihapus otomatis saat keluar** / keluar otomatis karena tidak aktif.
+> - **Uji otomatis backend** (repository backend): `node test/v115.test.js` → **37 lulus**; `node test/v114.test.js` → **47 lulus**; `node test/v113.test.js` → **48 lulus**; `node test/tahap-a.test.js` → **146 lulus**.
+
+<details>
+<summary><b>Riwayat: upgrade v1.14.0 (dari v1.13.2) — Juklak SME/SBP, navigasi bawah pil, perbaikan tampilan HP</b></summary>
 
 Data debitur, sheet & kolom lama, akun, kata sandi, authenticator, token Fonnte, logo, URL `/exec`, **Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` tidak berubah.** Pengguna **tidak** perlu login ulang. Fitur lain di luar daftar di bawah tidak diubah.
 
@@ -64,6 +134,8 @@ Tidak ada kolom baru di sheet lama. Izin Google tidak bertambah (aplikasi sudah 
 > - Menu **Juklak** selalu terbuka untuk semua peran (seperti Pengaturan) dan tidak muncul di daftar centang *Peran & Hak Akses Menu*.
 > - Setiap unggah, ganti & hapus tercatat di **Audit_Log** (`UNGGAH_JUKLAK`, `GANTI_JUKLAK`, `HAPUS_JUKLAK`).
 > - **Uji otomatis backend** (repository backend): `node test/v114.test.js` → **47 lulus**; `node test/v113.test.js` → **48 lulus**; `node test/tahap-a.test.js` → **146 lulus**.
+
+</details>
 
 <details>
 <summary><b>Riwayat: perbaikan v1.13.2 (frontend saja) — ikon aplikasi terpasang ikut logo halaman login</b></summary>
@@ -1389,12 +1461,13 @@ Menu **Juklak** menyimpan petunjuk pelaksanaan kredit dalam bentuk **PDF** di 2 
 | Siapa | Dapat |
 |---|---|
 | Semua peran | Membuka folder, membaca PDF (tab baru), mengunduh PDF |
-| Super Admin | + Unggah PDF (tombol **+** di folder / **Unggah PDF**), ganti berkas bernama sama, hapus berkas (ikon 🗑️) |
+| Super Admin | + Unggah PDF (tombol **+** pada folder), ganti berkas bernama sama, hapus berkas (ikon 🗑️) |
 
 - **Cara pakai:** klik folder → folder terbuka & berkas mengipas → klik berkas untuk membaca. Klik di luar folder / tekan **Esc** untuk menutup. Daftar lengkap ada di bawah folder (tab *Juklak SME* / *Juklak SBP*).
 - **Penyimpanan:** PDF disimpan **privat** di Google Drive (📂 FinSight → 📂 Juklak → SME / SBP) dan daftarnya di sheet `Juklak`. Berkas hanya dapat diambil lewat aplikasi oleh pengguna yang login — tidak ada tautan publik.
 - **Batas:** PDF saja, maks. 6 MB per berkas, maks. 200 berkas per folder.
 - Lukisan pada folder dibuat langsung di perangkat (tanpa gambar dari internet) sehingga tetap ringan dan aman terhadap CSP.
+- **Kecepatan (v1.15):** daftar Juklak ikut dimuat saat aplikasi dibuka; PDF diambil paralel per bagian, mulai diambil saat kursor/jari menyentuh berkas, dan disimpan selama sesi (dihapus saat keluar). HP tanpa penampil PDF bawaan langsung mengunduh PDF.
 
 ---
 
@@ -1483,6 +1556,8 @@ Browser memeriksa versi data setiap 30 detik (Pengaturan → `POLLING_DETIK`, 15
 | Logo login (v1.13) | Unggah logo aplikasi & logo halaman login berbeda → Simpan → keluar | Sidebar & laporan memakai logo aplikasi; halaman masuk memakai logo login; *Pakai logo aplikasi* mengembalikannya |
 | Juklak (v1.14) | Super Admin: + pada folder SME → pilih PDF; lalu login RM → Juklak → klik folder → klik berkas | PDF tersimpan di Drive (📂 Juklak/SME) & baris di sheet `Juklak`; RM bisa membuka & mengunduh, tidak melihat tombol + / hapus |
 | Juklak hanya PDF (v1.14) | Unggah gambar / berkas Word yang diganti nama `.pdf`, atau PDF > 6 MB | Ditolak dengan pesan; tidak ada berkas baru |
+| Juklak cepat (v1.15) | Login → tunggu 2 detik → klik menu Juklak; buka PDF → tutup tab → buka lagi | Menu tampil seketika (tanpa *Memuat Juklak…*); pembukaan PDF kedua seketika; di HP Android PDF langsung terunduh |
+| RM tanpa KUR PMI (v1.15) | Login akun RM → Dashboard, Daftar Debitur, Kualitas, cari nama debitur KUR PMI | Tidak ada debitur/produk KUR PMI; akun PRM / ARM tetap melihat KUR PMI |
 | Tampilan HP (v1.14) | HP: Dashboard, Daftar Debitur, Pipeline, Pengaturan → Profil | Posisi data sejajar produk / Unduh; kolom Nama Debitur di tabel Prioritas Tindakan beku; kotak Pipeline 2 per baris; aturan sandi rapi |
 | Daftar Debitur (v1.8) | Daftar Debitur → SME → filter Kol. 1 | 5 kotak: Total Debitur = "Total: N debitur", Total Baki Debet, Lancar, Perhatian, NPL; rapi di HP (2 + 3 kotak) |
 | KUR PMI tanpa filter (v1.8) | Saklar ON, login PRM/ARM 67221 | KUR PMI milik NPP 53221 ikut tampil (dan sebaliknya); produk lain tetap NPP sendiri; saklar OFF → hanya miliknya |
@@ -1515,7 +1590,8 @@ Browser memeriksa versi data setiap 30 detik (Pengaturan → `POLLING_DETIK`, 15
 | "Proses di server melebihi batas waktu Apps Script" (v1.8) | Import / data sangat besar melebihi batas 6 menit Apps Script | Aplikasi otomatis mengulang per profil; bila masih gagal, centang 1 profil saja lalu jalankan. Import aman diulang |
 | "Kuota harian Google Apps Script sedang habis" (v1.8) | Kuota akun Google (UrlFetch / waktu pemicu) habis | Tunggu beberapa menit / esok hari; kurangi WA blast besar bersamaan |
 | Popup *"Respons server tidak valid. Periksa deployment Apps Script (akses "Anyone")"* saat Import (v1.7) | Import lama membaca seluruh kolom & baris berulang sehingga Apps Script kehabisan waktu | Upgrade backend ke v1.8 (langkah A) — bukan masalah akses deployment |
-| RM/PRM melihat debitur KUR PMI milik NPP lain (v1.8) | Saklar **KUR PMI tampil untuk semua peran** = ON (bawaan) | Normal. Bila tidak dikehendaki: Akses Data → matikan saklar → Simpan |
+| PRM / ARM melihat debitur KUR PMI milik NPP lain (v1.8) | Saklar **KUR PMI tampil untuk semua peran** = ON (bawaan) | Normal. Bila tidak dikehendaki: Akses Data → matikan saklar → Simpan. (Sejak v1.15 peran **RM / segmen SME** tidak pernah melihat KUR PMI.) |
+| RM masih melihat KUR PMI setelah upgrade (v1.15) | Backend belum *Versi baru* v1.15, atau peran akun itu di Akses Data bukan segmen SME | Lakukan langkah backend v1.15 (Deploy → Versi baru); cek **Pengaturan → Akses Data** peran tersebut = segmen **SME** |
 | "Aplikasi belum di-setup" | `setupAppEnvironment` belum dijalankan | Jalankan dari editor |
 | Kode authenticator selalu salah | Jam HP tidak otomatis | Aktifkan *tanggal & waktu otomatis* di HP |
 | "QR sudah tidak berlaku" saat aktivasi | QR baru dibuat di jendela/HP lain, atau lewat 3 menit | Masuk ulang / klik **Buat QR baru**, lalu pindai QR terbaru saja |

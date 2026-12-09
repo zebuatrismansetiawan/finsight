@@ -185,13 +185,16 @@ window.DemoAPI = (() => {
   const cakupan = (u) => { const p = aturPeran(u.peran);
     if (p.d) { const b = bawahan(u.npp); if (b.length) return { s: '', npp: '', bawah: [u.npp].concat(b), bawahBelum: false }; return { s: p.s || '', npp: p.n ? u.npp : '', bawah: null, bawahBelum: true }; }
     return { s: p.s || '', npp: p.n ? u.npp : '', bawah: null }; };
-  const sufiks = (sc) => (sc.bawah ? '|B|' + Math.round(hashS(sc.bawah.join(',')) * 1e10).toString(36) : sc.s || sc.npp ? '|' + sc.s + '|' + sc.npp : '');
+  const pmiTutup = (sc) => !!sc && sc.s === 'SME' && !sc.bawah;            // v1.15: RM (segmen SME) tanpa KUR PMI — sama dengan server
+  const sufiks = (sc) => (sc.bawah ? '|B|' + Math.round(hashS(sc.bawah.join(',')) * 1e10).toString(36) : sc.s || sc.npp ? '|' + sc.s + '|' + sc.npp + (pmiTutup(sc) ? '|p0' : '') : '');
+  const produkU = (u) => (pmiTutup(cakupan(u)) ? PRODUK.filter((p) => p.kode !== 'KUR PMI') : PRODUK);
   const dsUntuk = (u, tgl) => {
     const D = ds(tgl), sc = cakupan(u);
     if (!sc.s && !sc.npp && !sc.bawah) return sc.bawahBelum ? Object.assign({}, D, { kunci: null, rekon: null, cakupan: { s: '', npp: '', bawah: 0, bawahBelum: true } }) : D;
     const a = aksesD();
     // v1.6: NPP login = kunci — bila filter NPP aktif, segmen tidak ikut menyaring; v1.7: downliner = NPP dirinya + bawahan
-    const r = D.rows.filter((x) => (a.pmiBuka && x[6] === 'KUR PMI') || (sc.bawah ? sc.bawah.includes(x[27]) : sc.npp ? x[27] === sc.npp : (!sc.s || (x[28] ? x[28] === sc.s : (a.seg[sc.s] || []).includes(x[6])))));
+    const tutup = pmiTutup(sc);
+    const r = D.rows.filter((x) => !(tutup && x[6] === 'KUR PMI') && ((a.pmiBuka && x[6] === 'KUR PMI') || (sc.bawah ? sc.bawah.includes(x[27]) : sc.npp ? x[27] === sc.npp : (!sc.s || (x[28] ? x[28] === sc.s : (a.seg[sc.s] || []).includes(x[6]))))));
     const vb = String(D.ver).split('@');
     return Object.assign({}, D, { rows: r, n: r.length, ver: vb[0] + sufiks(sc) + (vb[1] ? '@' + vb[1] : ''), kunci: null, rekon: null,
       cakupan: { s: sc.s, npp: sc.npp, nppAktif: !!sc.npp, nppBelum: false, bawah: sc.bawah ? sc.bawah.length - 1 : 0, bawahBelum: !!sc.bawahBelum, bawahAktif: !!sc.bawah, pmiBuka: !!a.pmiBuka } });
@@ -526,7 +529,7 @@ window.DemoAPI = (() => {
     if (!u) return gagalSesi();
     if (!boleh(u, a)) return fail('Anda tidak memiliki hak akses untuk fitur ini.', 'FORBIDDEN');
     switch (a) {
-      case 'boot': return ok(Object.assign({ me: me(u), akses: menuPeran(u.peran), setting, produk: PRODUK, ver: verU(u), lver, server: Date.now(), periode: PERIODE, hariIni: HARI, snap: cakupan(u).npp || cakupan(u).bawah ? [] : snap, gw: gw(u), cakupan: cakupan(u) }, d.ver === verU(u) ? { notModified: true } : { ds: dsUntuk(u) }, boleh(u, 'blast.kirim') ? { tpl: tpl.filter((t) => t.aktif) } : {}));
+      case 'boot': return ok(Object.assign({ me: me(u), akses: menuPeran(u.peran), setting, produk: produkU(u), ver: verU(u), lver, server: Date.now(), periode: PERIODE, hariIni: HARI, snap: cakupan(u).npp || cakupan(u).bawah ? [] : snap, gw: gw(u), cakupan: cakupan(u) }, d.ver === verU(u) ? { notModified: true } : { ds: dsUntuk(u) }, boleh(u, 'blast.kirim') ? { tpl: tpl.filter((t) => t.aktif) } : {}));
       case 'sync.ping': {
         if (Date.now() - mutasiAkhir > 120000) {    // simulasi perubahan di Google Sheets tiap ±2 menit
           mutasiAkhir = Date.now();
@@ -536,7 +539,7 @@ window.DemoAPI = (() => {
         }
         return ok({ ver: verU(u), lver, sver, t: Date.now() });
       }
-      case 'data.debitur': { const D = dsUntuk(u, d.tgl); return ok(d.ver && d.ver === D.ver ? { ver: D.ver, notModified: true } : { ver: D.ver, ds: D, produk: PRODUK }); }
+      case 'data.debitur': { const D = dsUntuk(u, d.tgl); return ok(d.ver && d.ver === D.ver ? { ver: D.ver, notModified: true } : { ver: D.ver, ds: D, produk: produkU(u) }); }
       case 'data.tanggal.hapus': {                                 // v1.7: Super Admin hapus 1 tanggal base data
         const t = String(d.tgl || ''), L = tglList();
         if (!L.includes(t)) return fail('Tidak ada baris dengan tanggal ' + t + '.');
@@ -963,7 +966,16 @@ window.DemoAPI = (() => {
       }
       // ----- v1.14 Juklak (sama dengan server: PDF saja, maks 6 MB, nama sama → DUPLIKAT kecuali ganti)
       case 'juklak.list': return ok({ files: juklakDaftar(), folder: ['SME', 'SBP'], bolehUbah: u.peran === 'Admin', maks: JK_MAKS });
-      case 'juklak.ambil': { const f = juklak.find((x) => x.id === d.id); return f ? ok({ id: f.id, nama: f.nama, ukuran: f.ukuran, base64: f.b64 }) : fail('Berkas Juklak tidak ditemukan (mungkin sudah dihapus). Muat ulang halaman.', 'NOT_FOUND'); }
+      case 'juklak.ambil': {
+        const f = juklak.find((x) => x.id === d.id);
+        if (!f) return fail('Berkas Juklak tidak ditemukan (mungkin sudah dihapus). Muat ulang halaman.', 'NOT_FOUND');
+        const dari = Math.floor(Number(d.dari) || 0), bag = Math.floor(Number(d.bag));            // v1.15: per bagian (sama dengan server)
+        if (dari > 1 && dari <= 8 && bag >= 0 && bag < dari) {
+          const bin = atob(f.b64), uk = Math.ceil(bin.length / dari), a = Math.min(bin.length, bag * uk);
+          return ok({ id: f.id, nama: f.nama, ukuran: bin.length, bag, dari, base64: btoa(bin.slice(a, Math.min(bin.length, a + uk))) });
+        }
+        return ok({ id: f.id, nama: f.nama, ukuran: f.ukuran, base64: f.b64 });
+      }
       case 'juklak.unggah': {
         const seg = String(d.seg || '').toUpperCase();
         if (!['SME', 'SBP'].includes(seg)) return fail('Folder Juklak tidak dikenal. Pilih SME atau SBP.', 'VALIDATION');

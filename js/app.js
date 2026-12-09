@@ -181,18 +181,20 @@ const SEG = (() => {
     if (c && c.nppAktif && S.D) { const ada = ['SME', 'SBP'].filter((g) => S.D.some((d) => masuk(d, g))); if (ada.length) return ada; }
     return c && c.s ? [c.s] : ['SME', 'SBP'];
   };
-  const produk = (seg) => (akses().seg[seg] || []).slice();
+  /** v1.15: KUR PMI = produk SBP → tidak ditampilkan untuk peran ber-segmen SME (RM), sama dengan server. */
+  const tanpaPmi = () => { const c = (S.ds && S.ds.cakupan) || S.cakupan; return !!(c && c.s === 'SME' && !c.bawah); };
+  const produk = (seg) => (akses().seg[seg] || []).filter((p) => !(p === 'KUR PMI' && tanpaPmi()));
   /** Debitur termasuk segmen? (kolom Segmen → produk; segmen belum diketahui tampil di kedua segmen produk itu) */
   const masuk = (d, seg) => (d.sg ? d.sg === seg : produk(seg).includes(d.pr));
   const units = () => akses().unit;
   const namaUnit = (k) => { if (!k) return ''; const u = units().find((x) => x.k === k || x.n === k); return u ? (u.k && u.n ? u.k + ' - ' + u.n : u.n || u.k) : k; };
-  return { akses, milikku, produk, masuk, units, namaUnit, NAMA };
+  return { akses, milikku, produk, masuk, units, namaUnit, NAMA, tanpaPmi };
 })();
 
 // ============================================================================
 //  APLIKASI
 // ============================================================================
-const VERSI_APP = '1.14.0';   // versi frontend (config.js milik Anda tidak perlu diubah)
+const VERSI_APP = '1.15.0';   // versi frontend (config.js milik Anda tidak perlu diubah)
 const App = (() => {
   const { $, $$, esc, ic } = U;
   let halaman = 'dashboard';
@@ -219,7 +221,7 @@ const App = (() => {
     } catch (e) { return false; }
   }
   /** v1.11.1: hapus cache dataset & token sesi (sessionStorage + sisa versi lama di localStorage). */
-  function hapusLokal() { DSC.clear(); Api.bersihkanSesiLokal(); }
+  function hapusLokal() { DSC.clear(); Api.bersihkanSesiLokal(); if (typeof JkSesi !== 'undefined') JkSesi.hapus(); }   // v1.15: + daftar & PDF Juklak sesi
   /** v1.11.1: saat login berhasil, buang cache dataset milik NPP lain. */
   function hapusCacheLain(npp) {
     const milik = 'fs_cache_' + (Api.DEMO ? 'demo_' : '') + npp;
@@ -325,10 +327,15 @@ const App = (() => {
     if (admin) calls.push({ action: 'user.list' }, { action: 'setting.get' }, { action: 'template.list' }, { action: 'blast.status' });
     const pipa = typeof PIPE !== 'undefined' && boleh('pipeline') && !PIPE.data;     // v1.8: menu Pipeline terbuka instan
     if (pipa) calls.push({ action: 'pipeline.list', data: {} });
+    const iPl = calls.length - 1;
+    // v1.15: menu Juklak terbuka instan (daftar ikut batch yang sama; tetap 1 eksekusi server)
+    const jk = typeof JUKLAK !== 'undefined' && boleh('juklak') && !JUKLAK.muat && (!JUKLAK.data || Date.now() - JUKLAK.t > 60000);
+    if (jk) { calls.push({ action: 'juklak.list', data: {} }); JUKLAK.muat = true; }
     const r = await Api.batch(calls);
+    if (jk) { JUKLAK.muat = false; Pages.juklak.terima(r.success ? r.data.results[calls.length - 1] : r, true); }
     if (!r.success) return;
     const [lg, us, st, tp, bs] = r.data.results;
-    const pl = pipa ? r.data.results[calls.length - 1] : null;
+    const pl = pipa ? r.data.results[iPl] : null;
     if (pl && pl.success && !PIPE.data) { PIPE.data = pl.data; PIPE.t = Date.now(); PIPE.galat = ''; }
     if (lg && lg.success) { S.log = lg.data; S.logQ = {}; }
     if (admin) {
@@ -597,6 +604,7 @@ const App = (() => {
   // ---------- Router ----------
   function rute() {
     const h = (location.hash || '#/dashboard').replace(/^#\/?/, '').split('?')[0] || 'dashboard';
+    if (h === 'debitur-pmi' && SEG.tanpaPmi()) return boleh('debitur') ? 'debitur' : 'dashboard';   // v1.15: RM tanpa KUR PMI
     if (Pages[h] && boleh(h)) return h;
     const awal = MENU.find((m) => boleh(m[0]) && Pages[m[0]]);
     return awal ? awal[0] : 'pengaturan';
@@ -1122,6 +1130,16 @@ const App = (() => {
   // ---------- Event global ----------
   function pasangEvent() {
     addEventListener('hashchange', () => { tutupPopover(); render(); });
+    // v1.15: niat membuka menu (kursor / jari / fokus pada tautan menu) → data menu yang belum dimuat
+    // diambil saat itu juga (selisih 100–300 ms sebelum klik). Hanya menu yang buka pertamanya ke server.
+    const niatMenu = (e) => {
+      const a = e.target.closest && e.target.closest('a[href^="#/"]');
+      if (!a || !S.me) return;
+      const id = a.getAttribute('href').slice(2).split(/[?/]/)[0];
+      if (id === 'juklak' && typeof JUKLAK !== 'undefined' && !JUKLAK.data && !JUKLAK.muat && boleh('juklak')) Pages.juklak.muatData();
+      else if (id === 'analisa' && typeof PKU !== 'undefined' && !PKU.k && !PKU.muat && boleh('analisa') && (typeof AN === 'undefined' || AN.jenis === 'pak')) PAKUI.muatAwal();
+    };
+    ['pointerover', 'touchstart', 'focusin'].forEach((ev) => document.addEventListener(ev, niatMenu, { passive: true }));
     document.addEventListener('click', async (e) => {
       const g = e.target.closest('[data-g]');
       if (g) {

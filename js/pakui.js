@@ -52,16 +52,30 @@ const PAKUI = {
       ${PKU.ubah ? '<li>Penanda tangan, kantor, suku bunga, profil penyelenggara (narasumber & kontak call memo), kolom data, dan semua kalimat diatur di <b>Atur format</b>.</li>' : ''}</ol></div></details>`;
   },
   async mount() {
-    if (!PKU.k && !PKU.muat) { await this.muat(); return; }
+    if (!PKU.k && !PKU.muat) { await this.muatAwal(); return; }
     if (!PKU.k) return;
     this.segarData();
     if (!this.data()) this.muatData();
     this.pratinjau();
     if (!PKU.muat && Date.now() - PKU.ts > 60000) this.muat();
   },
+  /**
+   * v1.15: buka pertama = format + data analisa dalam SATU batch (1 eksekusi server, sebelumnya 2 berurutan).
+   * Server lama / batch gagal → kembali ke alur lama (format dulu, lalu data).
+   */
+  async muatAwal() {
+    PKU.muat = true;
+    const r = await Api.batch([{ action: 'analisa.pak.konfig', data: {} }, { action: 'analisa.data.list', data: { tpl: PAK.ID } }]);
+    const [k, d] = (r && r.success && r.data && r.data.results) || [];
+    if (!k || !k.success) { PKU.muat = false; await this.muat(); return; }
+    this.terapkanKonfig(k, d && d.success && d.data && Array.isArray(d.data.rows) ? d.data.rows : null);
+  },
   async muat() {
     PKU.muat = true;
     const r = await Api.call('analisa.pak.konfig', {});
+    this.terapkanKonfig(r);
+  },
+  terapkanKonfig(r, rows) {
     PKU.muat = false; PKU.ts = Date.now();
     if (!r.success) { U.toast(r.message, 'err'); return; }
     const lama = JSON.stringify(PKU.k) + AN.aver + JSON.stringify(PKU.doc);
@@ -70,6 +84,7 @@ const PAKUI = {
     if (PKU.doc && PKU.doc.otomatis && PKU.doc.berubah && PKU.ubah) U.toast(`${PKU.doc.berubah} isian format diperbarui dari Google Docs.`, 'info', 5000);
     if (AN.aver && AN.aver !== r.data.aver) AN.data = {};
     AN.aver = r.data.aver;
+    if (rows) AN.data[PAK.ID] = rows;                           // v1.15: data dari batch yang sama (setelah cek versi)
     if (App.halaman === 'analisa' && AN.jenis === 'pak' && lama !== JSON.stringify(PKU.k) + AN.aver + JSON.stringify(PKU.doc)) App.render({ tetap: true });
   },
   /** v1.5: bilah status dokumen Google Docs (Super Admin). */

@@ -8,6 +8,10 @@
      tombol + (Super Admin) → unggah PDF ke folder itu.
    - Semua pengguna boleh membuka & mengunduh; unggah / ganti / hapus = Super Admin (dicek di server).
    - Berkas disimpan privat di Google Drive & diambil lewat API bertoken (tidak ada tautan publik).
+   v1.15: unggah hanya lewat tombol + pada folder (tombol "Unggah PDF" dihapus). Daftar Juklak ikut
+     dimuat di belakang layar saat aplikasi dibuka (1 batch) & disimpan per sesi → menu terbuka instan.
+     PDF diambil paralel per bagian (≤ 8), disimpan di memori & Cache Storage selama sesi (dihapus saat
+     keluar), mulai diambil saat kursor/jari menyentuh berkas, dan menampilkan persen di tab pemuat.
    ========================================================================== */
 'use strict';
 
@@ -260,6 +264,15 @@ const GF = (() => {
       const f = files.find((x) => String(x.id) === b.dataset.id);
       if (f && o.onFileSelect) o.onFileSelect(f);
     });
+    // v1.15: kursor / jari menyentuh lembar berkas → beri tahu halaman (PDF mulai diambil sebelum diklik)
+    const niat = (e) => {
+      const b = e.target.closest && e.target.closest('.gf-sheet');
+      if (!b || !open || !o.onFileHover) return;
+      const f = files.find((x) => String(x.id) === b.dataset.id);
+      if (f) o.onFileHover(f);
+    };
+    filesEl.addEventListener('pointerover', niat, { passive: true });
+    filesEl.addEventListener('touchstart', niat, { passive: true });
     filesEl.addEventListener('animationend', (e) => { if (e.target.classList.contains('gf-sheet--drop')) { e.target.classList.remove('gf-sheet--drop'); dropped = null; } });
     if (key) key.addEventListener('click', () => { if (!busy && o.onAdd) o.onAdd(); });
 
@@ -308,7 +321,39 @@ const GF = (() => {
 // ============================================================================
 //  Halaman Juklak
 // ============================================================================
-const JUKLAK = { data: null, muat: false, t: 0, galat: '', lama: false, blob: new Map(), sibuk: '' };
+const JUKLAK = { data: null, muat: false, t: 0, galat: '', lama: false, blob: new Map(), sibuk: '', jalan: new Map() };
+const JK_BAG = 900 * 1024, JK_MAKS_BAG = 8, JK_CACHE = 'fs-juklak';    // v1.15: ukuran per bagian unduhan paralel
+
+/** v1.15: daftar Juklak disimpan per sesi (sessionStorage, awalan fs_cache_ → ikut terhapus saat keluar). */
+const JkSesi = {
+  kunci() { const me = (typeof Api !== 'undefined' && Api.sesi && Api.sesi.me) || {}; return 'fs_cache_jkl_' + (Api.DEMO ? 'demo_' : '') + (me.npp || 'x'); },
+  simpan() { try { if (JUKLAK.data) sessionStorage.setItem(this.kunci(), JSON.stringify({ t: JUKLAK.t, d: JUKLAK.data })); } catch (e) { /* kuota penuh / diblokir */ } },
+  pulihkan() {
+    if (JUKLAK.data) return;
+    try { const c = JSON.parse(sessionStorage.getItem(this.kunci()) || 'null'); if (c && c.d && Array.isArray(c.d.files)) { JUKLAK.data = c.d; JUKLAK.t = c.t || 0; } } catch (e) { /* abaikan */ }
+  },
+  /** Dipanggil saat keluar / ganti pengguna. */
+  hapus() {
+    JUKLAK.data = null; JUKLAK.t = 0; JUKLAK.galat = ''; JUKLAK.blob.clear(); JUKLAK.jalan.clear();
+    try { if (window.caches) caches.delete(JK_CACHE); } catch (e) { /* abaikan */ }
+  }
+};
+/** v1.15: PDF disimpan di Cache Storage selama sesi (F5 / buka ulang = instan). Kunci memuat ukuran & waktu unggah. */
+const JkCache = {
+  url(f) { return new URL('./__fs-juklak/' + encodeURIComponent(f.id) + '?u=' + (f.ukuran || 0) + '&d=' + encodeURIComponent(String(f.diunggah || '')), location.href).href; },
+  async ambil(f) {
+    try { if (!window.caches) return null; const r = await (await caches.open(JK_CACHE)).match(this.url(f)); return r ? await r.blob() : null; } catch (e) { return null; }
+  },
+  async simpan(f, blob) {
+    try {
+      if (!window.caches) return;
+      const c = await caches.open(JK_CACHE), ks = await c.keys();
+      for (const k of ks) if (k.url.indexOf('/__fs-juklak/' + encodeURIComponent(f.id) + '?') > -1) await c.delete(k);   // versi lama berkas yang sama
+      const sisa = await c.keys(); if (sisa.length >= 6) await c.delete(sisa[0]);                                         // maks. 6 PDF
+      await c.put(this.url(f), new Response(blob, { headers: { 'Content-Type': 'application/pdf' } }));
+    } catch (e) { /* Cache Storage tidak tersedia → cukup memori */ }
+  }
+};
 const JUKLAK_SEG = ['SME', 'SBP'];
 
 Pages.juklak = {
@@ -322,9 +367,9 @@ Pages.juklak = {
   ukuran(b) { return b >= 1048576 ? U.dec(b / 1048576, 1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; },
   render() {
     const { esc, ic } = U;
-    const D = JUKLAK.data, admin = this.admin();
-    const actions = admin ? `<button class="btn btn-primary" data-act="unggah" data-seg="${this.aktif}" ${JUKLAK.sibuk ? 'disabled' : ''}>${JUKLAK.sibuk ? '<span class="spin"></span> Mengunggah…' : ic('upload', 17) + ' Unggah PDF'}</button>` : '';
-    let h = UI.head({ crumb: ['Dokumen', 'Juklak'], title: 'Juklak', sub: 'Petunjuk pelaksanaan (Juklak) kredit segmen <b>SME</b> dan <b>SBP</b> dalam bentuk PDF. Klik folder untuk membuka, lalu klik berkas untuk membacanya.', actions });
+    JkSesi.pulihkan();                                                // v1.15: tampil seketika dari sesi, diperbarui di latar
+    const D = JUKLAK.data;
+    let h = UI.head({ crumb: ['Dokumen', 'Juklak'], title: 'Juklak', sub: 'Petunjuk pelaksanaan (Juklak) kredit segmen <b>SME</b> dan <b>SBP</b> dalam bentuk PDF. Klik folder untuk membuka, lalu klik berkas untuk membacanya.' });
     if (!D) {
       const pesan = JUKLAK.lama
         ? `<div class="alert alert-warn">${ic('alertc', 16)}<div>Server FinSight belum diperbarui ke <b>v1.14.0</b>, sehingga menu Juklak belum dapat dipakai. Minta Super Admin menjalankan langkah backend di panduan instalasi.</div></div>`
@@ -346,7 +391,7 @@ Pages.juklak = {
         <span class="jk-a"><button class="btn btn-sm btn-secondary" data-act="buka" data-id="${esc(f.id)}">${ic('eye', 15)}<span class="hide-m">Buka</span></button>
           <button class="btn btn-sm btn-secondary" data-act="unduh" data-id="${esc(f.id)}" aria-label="Unduh ${esc(f.nama)}">${ic('download', 15)}<span class="hide-m">Unduh</span></button>
           ${admin ? `<button class="btn-icon sm jk-del" data-act="hapus" data-id="${esc(f.id)}" aria-label="Hapus ${esc(f.nama)}" title="Hapus">${ic('trash', 15)}</button>` : ''}</span></li>`).join('')}</ul>`
-      : `<div class="jk-kosong">${ic('filetext', 26)}<b>Belum ada Juklak ${esc(g)}</b><span class="muted">${admin ? 'Unggah berkas PDF lewat tombol <b>+</b> pada folder atau tombol <b>Unggah PDF</b>.' : 'Berkas akan tampil di sini setelah Super Admin mengunggahnya.'}</span>${admin ? `<button class="btn btn-soft btn-sm" data-act="unggah" data-seg="${g}">${ic('upload', 15)} Unggah PDF ke Juklak ${esc(g)}</button>` : ''}</div>`;
+      : `<div class="jk-kosong">${ic('filetext', 26)}<b>Belum ada Juklak ${esc(g)}</b><span class="muted">${admin ? 'Unggah berkas PDF lewat tombol <b>+</b> pada folder Juklak ' + esc(g) + ' di atas.' : 'Berkas akan tampil di sini setelah Super Admin mengunggahnya.'}</span></div>`;
     return `<div class="card-h pad"><div><h3>${ic('bookopen', 18, 'pink')} Isi folder Juklak ${esc(g)}</h3><p>${U.num(L.length)} berkas PDF${admin ? ` • maks. ${this.ukuran((JUKLAK.data && JUKLAK.data.maks) || 6291456)} per berkas` : ''}</p></div>
       <nav class="subnav jk-tab" aria-label="Pilih folder">${tab}</nav></div>${isi}`;
   },
@@ -369,15 +414,33 @@ Pages.juklak = {
         add: admin, addLabel: 'Unggah PDF ke Juklak ' + seg,
         open: this.buka === seg, appear: !this.sudahMasuk, appearDelay: i * 140,
         onOpenChange: (b) => {
-          if (b) { this.buka = seg; JUKLAK_SEG.forEach((s) => { if (s !== seg && this.folder[s]) this.folder[s].setOpen(false); }); this.pilih(seg); }
+          if (b) {
+            this.buka = seg; JUKLAK_SEG.forEach((s) => { if (s !== seg && this.folder[s]) this.folder[s].setOpen(false); }); this.pilih(seg);
+            // v1.15: folder dibuka = hampir pasti membuka berkas → PDF terbaru (≤ 4 MB) mulai diambil di latar
+            clearTimeout(this._tSiap);
+            this._tSiap = setTimeout(() => { const L = this.files(seg); if (this.buka === seg && L.length && (L[L.length - 1].ukuran || 0) <= 4194304) this.siapkan(L[L.length - 1].id); }, 450);
+          }
           else if (this.buka === seg) this.buka = '';
         },
         onFileSelect: (f) => this.bukaPdf(f.id),
+        onFileHover: (f) => this.siapkan(f.id),
         onAdd: () => this.pilihBerkas(seg)
       });
       if (JUKLAK.sibuk === seg) this.folder[seg].setBusy(true);
     });
     if (JUKLAK.data) this.sudahMasuk = true;
+    // v1.15: niat membuka (kursor / jari menyentuh berkas di daftar) → PDF mulai diambil sebelum diklik
+    if (!root._jkNiat) {
+      root._jkNiat = true;
+      const niat = (e) => {
+        if (App.halaman !== 'juklak' || !e.target.closest) return;
+        const el = e.target.closest('[data-act="buka"], [data-act="unduh"]');
+        if (el && el.dataset.id && root.contains(el)) this.siapkan(el.dataset.id);
+      };
+      root.addEventListener('pointerover', niat, { passive: true });
+      root.addEventListener('touchstart', niat, { passive: true });
+      root.addEventListener('focusin', niat);
+    }
     // ukuran folder mengikuti lebar layar (putar HP / ubah jendela)
     if (this._ro) this._ro.disconnect();
     if (typeof ResizeObserver !== 'undefined') {
@@ -389,10 +452,25 @@ Pages.juklak = {
   async muatData() {
     JUKLAK.muat = true;
     const r = await Api.call('juklak.list', {});
-    JUKLAK.muat = false; JUKLAK.t = Date.now();
-    if (r.success) { JUKLAK.data = r.data; JUKLAK.galat = ''; JUKLAK.lama = false; }
-    else { JUKLAK.galat = r.message; JUKLAK.lama = r.code === 'UNKNOWN'; }
-    if (App.halaman === 'juklak') this.segarkan(false);              // folder diperbarui di tempat (tanpa digambar ulang)
+    JUKLAK.muat = false;
+    this.terima(r);
+  },
+  /**
+   * v1.15: terapkan hasil juklak.list (dari menu ini atau dari batch latar saat aplikasi dibuka).
+   * diam = hasil latar: galat tidak ditampilkan (menu akan mencoba lagi saat dibuka).
+   */
+  terima(r, diam) {
+    if (r && r.success) {
+      const lama = JSON.stringify(JUKLAK.data);
+      JUKLAK.data = r.data; JUKLAK.t = Date.now(); JUKLAK.galat = ''; JUKLAK.lama = false; JkSesi.simpan();
+      if (App.halaman === 'juklak' && lama !== JSON.stringify(r.data)) this.segarkan(false);   // berubah saja → diperbarui di tempat
+      return;
+    }
+    if (diam) return;
+    JUKLAK.t = Date.now();
+    if (!JUKLAK.data) { JUKLAK.galat = (r && r.message) || 'Gagal memuat Juklak.'; JUKLAK.lama = !!r && r.code === 'UNKNOWN'; }
+    else if (r && r.message) U.toast(r.message, 'err');
+    if (App.halaman === 'juklak') this.segarkan(false);
   },
   /** Perbarui folder & daftar di tempat (tanpa menggambar ulang folder — animasi tetap halus). */
   segarkan(penuh, dropId) {
@@ -405,8 +483,6 @@ Pages.juklak = {
       const host = view.querySelector(`.jk-f[data-seg="${g}"]`); if (host) host.classList.toggle('on', g === this.aktif);
     });
     const d = view.querySelector('#jkDaftar'); if (d) d.innerHTML = this.daftar();
-    const b = view.querySelector('.ph-a [data-act="unggah"]');
-    if (b) { b.dataset.seg = this.aktif; b.disabled = !!JUKLAK.sibuk; b.innerHTML = JUKLAK.sibuk ? '<span class="spin"></span> Mengunggah…' : U.ic('upload', 17) + ' Unggah PDF'; }
   },
   pilih(seg) { if (this.aktif === seg) return; this.aktif = seg; this.segarkan(false); },
   pilihBerkas(seg) {
@@ -441,55 +517,132 @@ Pages.juklak = {
     }
     JUKLAK.sibuk = '';
     if (this.folder[seg]) this.folder[seg].setBusy(false);
-    if (r.success) { JUKLAK.data.files = r.data.files; JUKLAK.t = Date.now(); U.toast(r.message, 'ok'); this.aktif = seg; this.segarkan(false, r.data.id); }
+    if (r.success) { JUKLAK.data.files = r.data.files; JUKLAK.t = Date.now(); JkSesi.simpan(); U.toast(r.message, 'ok'); this.aktif = seg; this.segarkan(false, r.data.id); }
     else { if (r.code !== 'DUPLIKAT') U.toast(r.message || 'Unggah gagal.', 'err'); this.segarkan(false); }
   },
-  /** Ambil PDF (disimpan sementara di memori agar membuka ulang instan). */
-  async ambil(id) {
-    if (JUKLAK.blob.has(id)) return JUKLAK.blob.get(id);
-    const r = await Api.call('juklak.ambil', { id }, { timeout: 120000 });
-    if (!r.success) throw new Error(r.message || 'Berkas tidak dapat diambil.');
-    const blob = U.b64ToBlob(r.data.base64, 'application/pdf');
-    if (JUKLAK.blob.size >= 4) JUKLAK.blob.delete(JUKLAK.blob.keys().next().value);      // simpan maks. 4 PDF terakhir (hemat memori HP)
-    JUKLAK.blob.set(id, blob);
+  cari(id) { return ((JUKLAK.data && JUKLAK.data.files) || []).find((x) => x.id === id) || null; },
+  /**
+   * Ambil PDF. Lapis 1: memori (maks. 4). Lapis 2: Cache Storage sesi. Lapis 3: server — dipecah
+   * ≤ 8 bagian (±900 KB) yang diambil PARALEL, sehingga respons tiap eksekusi kecil & total jauh lebih cepat.
+   * Permintaan kembar (niat + klik) berbagi satu proses; onPct menerima persen 0–100.
+   */
+  ambil(id, onPct) {
+    if (JUKLAK.blob.has(id)) { if (onPct) onPct(100); return Promise.resolve(JUKLAK.blob.get(id)); }
+    let j = JUKLAK.jalan.get(id);
+    if (!j) {
+      const f = this.cari(id);
+      if (!f) return Promise.reject(new Error('Berkas Juklak tidak ditemukan (mungkin sudah dihapus). Muat ulang halaman.'));
+      j = { dengar: new Set(), pct: 0 };
+      const lapor = (p) => { j.pct = p; j.dengar.forEach((fn) => { try { fn(p); } catch (e) { /* abaikan */ } }); };
+      j.p = this.tarik(f, lapor).then((blob) => {
+        if (JUKLAK.blob.size >= 4) JUKLAK.blob.delete(JUKLAK.blob.keys().next().value);   // maks. 4 PDF di memori (hemat memori HP)
+        JUKLAK.blob.set(id, blob);
+        return blob;
+      }).finally(() => JUKLAK.jalan.delete(id));
+      JUKLAK.jalan.set(id, j);
+    }
+    if (onPct) { j.dengar.add(onPct); onPct(j.pct); }
+    return j.p;
+  },
+  async tarik(f, lapor) {
+    const simpanan = await JkCache.ambil(f);
+    if (simpanan) { lapor(100); return simpanan; }
+    // server ≥ v1.15 mendukung bagian; server lama → 1 permintaan utuh
+    const n = Api.serverMin('1.15.0') ? Math.max(1, Math.min(JK_MAKS_BAG, Math.ceil((Number(f.ukuran) || 0) / JK_BAG))) : 1;
+    let selesai = 0;
+    lapor(0);
+    const satu = async (bag) => {
+      const r = await Api.call('juklak.ambil', n > 1 ? { id: f.id, bag, dari: n } : { id: f.id }, { timeout: 120000 });
+      if (!r.success) throw new Error(r.message || 'Berkas tidak dapat diambil.');
+      lapor(Math.round(++selesai / n * 100));
+      return r.data;
+    };
+    const hasil = await Promise.all(Array.from({ length: n }, (_, i) => satu(i)));
+    const bagian = hasil[0].bag === undefined ? [hasil[0]] : hasil.slice().sort((a, b) => a.bag - b.bag);
+    const blob = new Blob(bagian.map((x) => U.b64ToBlob(x.base64 || '', 'application/pdf')), { type: 'application/pdf' });
+    JkCache.simpan(f, blob);
     return blob;
   },
-  /** Buka di tab baru (jendela dibuka dulu saat klik agar tidak diblokir); bila diblokir → diunduh. */
+  /** v1.15: ambil di latar saat ada niat membuka (tanpa pesan; dilewati bila mode hemat data / berkas > 8 MB). */
+  siapkan(id) {
+    if (!id || JUKLAK.blob.has(id) || JUKLAK.jalan.has(id)) return;
+    const f = this.cari(id);
+    if (!f || (Number(f.ukuran) || 0) > 8388608 || (navigator.connection && navigator.connection.saveData)) return;
+    this.ambil(id).catch(() => { /* dicoba lagi saat diklik */ });
+  },
+  /**
+   * Buka di tab baru (tab dibuka dulu saat klik agar tidak diblokir) + persen pemuatan.
+   * HP tanpa penampil PDF bawaan (mis. Chrome Android) → langsung diunduh, agar tab tidak tertahan di "Memuat…".
+   */
   async bukaPdf(id) {
-    const f = ((JUKLAK.data && JUKLAK.data.files) || []).find((x) => x.id === id);
+    const f = this.cari(id);
     if (!f) return;
-    let w = null;
+    if (navigator.pdfViewerEnabled === false) return this.unduhBerkas(f, null);
+    let w = null, tulis = null;
     if (!JUKLAK.blob.has(id)) {
-      try { w = window.open('', '_blank'); if (w) { w.document.title = 'Memuat ' + f.nama; w.document.body.style.cssText = 'font:15px system-ui,sans-serif;padding:24px;color:#64748B'; w.document.body.textContent = 'Memuat ' + f.nama + '…'; } } catch (e) { w = null; }
+      try { w = window.open('', '_blank'); } catch (e) { w = null; }
+      if (w) tulis = this.tabPemuat(w, f);
     }
     try {
-      const blob = await this.ambil(id), url = URL.createObjectURL(blob);
+      const blob = await this.ambil(id, tulis), url = URL.createObjectURL(blob);
       if (!w) { try { w = window.open(url, '_blank'); } catch (e) { w = null; } if (!w) { U.unduh(blob, f.nama); U.toast('Browser memblokir tab baru — berkas diunduh.', 'info'); } }
-      else w.location.href = url;
+      else {
+        if (tulis) tulis(100, url);
+        w.location.href = url;
+      }
       setTimeout(() => URL.revokeObjectURL(url), 300000);
     } catch (e) {
       if (w) try { w.close(); } catch (x) { /* abaikan */ }
       U.toast(e.message, 'err');
     }
   },
+  /** Isi tab pemuat: nama berkas + bilah persen; saat selesai disertai tautan unduh cadangan. */
+  tabPemuat(w, f) {
+    try {
+      const d = w.document;
+      d.title = 'Memuat ' + f.nama;
+      d.body.style.cssText = 'font:15px system-ui,sans-serif;padding:24px;color:#64748B;max-width:560px';
+      d.body.textContent = '';
+      const p = d.createElement('p'), bar = d.createElement('progress'), a = d.createElement('p');
+      p.textContent = 'Memuat ' + f.nama + '…';
+      bar.max = 100; bar.value = 0; bar.style.cssText = 'width:100%;height:10px';
+      d.body.append(p, bar, a);
+      return (pct, url) => {
+        try {
+          bar.value = pct; p.textContent = (pct >= 100 ? 'Membuka ' : 'Memuat ') + f.nama + (pct < 100 ? '… ' + pct + '%' : '…');
+          if (url) {
+            a.textContent = 'Bila PDF tidak tampil otomatis, ';
+            const l = d.createElement('a'); l.href = url; l.download = f.nama; l.textContent = 'unduh berkas di sini';
+            a.append(l, '.');
+          }
+        } catch (e) { /* tab ditutup pengguna */ }
+      };
+    } catch (e) { return null; }
+  },
+  /** Unduh dengan persen pada tombol (atau notifikasi bila tanpa tombol). */
+  async unduhBerkas(f, el) {
+    const asli = el ? el.innerHTML : '';
+    if (el) el.disabled = true;
+    const besar = !JUKLAK.blob.has(f.id) && !el;
+    if (besar) U.toast(`Mengunduh ${f.nama} (${this.ukuran(f.ukuran)})…`, 'info', 4000);
+    try {
+      const blob = await this.ambil(f.id, el ? (p) => { if (el.isConnected && p < 100) el.innerHTML = '<span class="spin"></span><span class="tnum">' + p + '%</span>'; } : null);
+      U.unduh(blob, f.nama);
+      if (besar) U.toast('Berkas diunduh. Buka dari notifikasi / folder Unduhan.', 'ok');
+    } catch (e) { U.toast(e.message, 'err'); }
+    if (el && el.isConnected) { el.disabled = false; el.innerHTML = asli; }
+  },
   act: {
     pilih: (el) => Pages.juklak.pilih(el.dataset.seg),
-    unggah: (el) => Pages.juklak.pilihBerkas(el.dataset.seg || Pages.juklak.aktif),
     buka: (el) => Pages.juklak.bukaPdf(el.dataset.id),
-    unduh: async (el) => {
-      const f = ((JUKLAK.data && JUKLAK.data.files) || []).find((x) => x.id === el.dataset.id);
-      if (!f) return;
-      el.disabled = true;
-      try { U.unduh(await Pages.juklak.ambil(f.id), f.nama); } catch (e) { U.toast(e.message, 'err'); }
-      if (el.isConnected) el.disabled = false;
-    },
+    unduh: (el) => { const f = Pages.juklak.cari(el.dataset.id); if (f) Pages.juklak.unduhBerkas(f, el); },
     hapus: async (el) => {
       const f = ((JUKLAK.data && JUKLAK.data.files) || []).find((x) => x.id === el.dataset.id);
       if (!f || !await U.konfirmasi({ title: 'Hapus berkas Juklak?', body: `<b>${U.esc(f.nama)}</b> akan dihapus dari folder <b>Juklak ${U.esc(f.seg)}</b> untuk semua pengguna. Berkas dipindah ke Sampah Google Drive (dapat dipulihkan pemilik Drive dalam 30 hari).`, ok: 'Hapus', bahaya: true })) return;
       el.disabled = true;
       const r = await Api.call('juklak.hapus', { id: f.id });
       U.toast(r.message, r.success ? 'ok' : 'err');
-      if (r.success) { JUKLAK.data.files = r.data.files; JUKLAK.blob.delete(f.id); Pages.juklak.segarkan(false); }
+      if (r.success) { JUKLAK.data.files = r.data.files; JUKLAK.blob.delete(f.id); JkSesi.simpan(); Pages.juklak.segarkan(false); }
       else if (el.isConnected) el.disabled = false;
     },
     muatUlang: () => { JUKLAK.galat = ''; App.render({ tetap: true }); Pages.juklak.muatData(); }
