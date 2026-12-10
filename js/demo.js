@@ -309,7 +309,7 @@ window.DemoAPI = (() => {
   const riwayatDemo = {};                                                   // 'yyyy-MM' → agregat (posisi akhir bulan, dibangkitkan dari data contoh)
   function perfData(u, d) {
     const cak = perfCak(u), D = ds(), tgl = D.tgl || HARI, kini = agregatRm(D.rows);
-    const lihat = (k) => cak.semua || cak.kunci.includes(k);
+    const lihat = (k, sg) => { const c = sg === 'SBP' ? cakSbp : cak; return c.semua || c.kunci.includes(k); };
     const daftar = Object.keys(kini).filter(lihat).map((k) => ({ k, nama: kini[k].nama, seg: kini[k].seg, np: kini[k].np })).sort((a, b) => a.nama.localeCompare(b.nama));
     if (!cak.semua && cak.kunci.includes(u.npp) && !kini[u.npp]) daftar.push({ k: u.npp, nama: u.nama, seg: peranDef(u.peran).s || '', np: u.npp });
     let k = String(d.k || ''); if (!daftar.some((x) => x.k === k)) k = daftar.some((x) => x.k === u.npp) ? u.npp : (daftar[0] ? daftar[0].k : '');
@@ -341,8 +341,14 @@ window.DemoAPI = (() => {
   // ---------- v1.17: Movement SME / SBP (sama dengan server performa.movement; data FIKTIF) ----------
   const perfCakMv = (u) => { if (u.peran === 'Admin') return { semua: true }; if (aturPeran(u.peran).d || peranDef(u.peran).d) return { semua: true }; return perfCak(u); };
   const perfGeser = (p, n) => { const t = new Date(Number(p.slice(0, 4)), Number(p.slice(5, 7)) - 1 + n, 1, 12); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0'); };
+  // v1.18: sub-page SBP untuk peran downliner (BBM, SME Credit Risk, Branch Manager) = PRM / ARM bawahannya saja
+  const perfCakSbp = (u) => {
+    if (u.peran === 'Admin') return { semua: true };
+    if (aturPeran(u.peran).d || peranDef(u.peran).d) { const b = bawahan(u.npp); return b.length ? { kunci: [u.npp].concat(b), bawahan: true } : { kunci: [], bawahan: true, belum: true }; }
+    return perfCak(u);
+  };
   function perfMovement(u) {
-    const cak = perfCakMv(u), D = ds(), tgl = D.tgl || HARI, kini = agregatRm(D.rows);
+    const cak = perfCakMv(u), cakSbp = perfCakSbp(u), D = ds(), tgl = D.tgl || HARI, kini = agregatRm(D.rows);
     const per = tgl.slice(0, 7), th = tgl.slice(0, 4), dasarP = perfGeser(per, -1);
     const kolom = [];
     if (dasarP.slice(0, 4) !== th) kolom.push(dasarP);
@@ -354,17 +360,17 @@ window.DemoAPI = (() => {
     Object.keys(R).forEach((p) => Object.keys(R[p]).forEach((k) => kunci.add(k)));
     const seg = { SME: { rows: [] }, SBP: { rows: [] } };
     kunci.forEach((k) => {
-      if (!lihat(k)) return;
       const x = kini[k] || null; let inf = null;
       Object.keys(R).sort().forEach((p) => { if (R[p][k]) inf = R[p][k]; });
       const sg = ((x && x.seg) || (inf && inf.seg) || '') === 'SBP' ? 'SBP' : 'SME';
+      if (!lihat(k, sg)) return;
       const np = /^\d{5}$/.test(k) ? k : '';
       const nama = String((x && x.nama) || (inf && inf.nama) || np || k.replace(/^N:/, '')).trim() || np;
       const isi = perfIsian[per + '|' + k] || null, g = (f) => (isi ? Number(isi[f]) || 0 : 0);
       const r = { k, np, nama, bd: kolom.map((p) => (R[p][k] ? R[p][k].bd : null)), kini: x ? x.bd : 0, n: x ? x.n : 0, dasar: R[dasarP][k] ? R[dasarP][k].bd : 0,
         pipe: g('pipe'), turun: g('turun'), cair: g('cair'), opt: g('opt'), ubah: !!np && perfUbah(u, k), t: isi ? isi.t : '', oleh: isi ? String(isi.oleh || '') : '' };
       if (sg === 'SBP') { r.an = x ? x.an : 0; r.anOto = true; r.proy = r.dasar + r.pipe - r.an; }
-      else { r.an = g('an'); r.anOto = false; r.proy = r.dasar + r.pipe - r.an - r.turun + r.cair - r.opt; }
+      else { r.an = g('an'); r.anOto = false; r.proy = r.dasar + r.pipe - r.an - r.turun + r.cair + r.opt; }   // v1.18: + Optimalisasi
       r.sel = r.proy - r.dasar;
       seg[sg].rows.push(r);
     });
@@ -382,7 +388,8 @@ window.DemoAPI = (() => {
       }
       seg[s2].grafik = gr;
     });
-    let tampil = ['SME', 'SBP'].filter((s2) => cak.semua || seg[s2].rows.length);
+    if (cakSbp.bawahan) { seg.SBP.bawahan = true; if (cakSbp.belum) seg.SBP.belum = true; }
+    let tampil = ['SME', 'SBP'].filter((s2) => (s2 === 'SBP' ? cakSbp.semua || cakSbp.bawahan : cak.semua) || seg[s2].rows.length);
     if (!tampil.length) { const d0 = peranDef(u.peran).s || aturPeran(u.peran).s; tampil = d0 ? [d0] : ['SME', 'SBP']; }
     return ok({ tgl, per, tahun: th, dasar: { p: dasarP, t: tP[dasarP] || '', kini: false }, kolom: kolom.map((p) => ({ p, t: tP[p] || '' })), seg, tampil,
       semua: !!cak.semua, admin: u.peran === 'Admin', menghitung: false });
@@ -538,6 +545,15 @@ window.DemoAPI = (() => {
   });
   const JK_BAG_CHAR = 1048576, JK_BAG_BYTE = 786432;                       // v1.17: bagian siap saji (sama dengan server)
   const jkBag = (f) => (f.b64.length > JK_BAG_CHAR ? Math.ceil(f.b64.length / JK_BAG_CHAR) : 0);
+  // v1.18: unggah Juklak = Super Admin, RM, PRM / ARM, BBM (sama dengan server jkBolehUnggah_)
+  const jkBolehUnggah = (u) => {
+    if (u.peran === 'Admin') return true;
+    const l = String(u.peran || '').toLowerCase();
+    if (/credit risk|(^|[^a-z])scr([^a-z]|$)|branch manager|(^|[^a-z])bm([^a-z]|$)|kepala cabang|pemimpin cabang|pinca/.test(l)) return false;
+    if (/business banking manager|(^|[^a-z])bbm([^a-z]|$)/.test(l)) return true;
+    const df = peranDef(u.peran), at = aturPeran(u.peran);
+    return (df.n === 1 && !df.d) || (at.n === 1 && !at.d);
+  };
   const juklakDaftar = () => juklak.slice().sort((a, b) => a.diunggah - b.diunggah).map((f) => ({ id: f.id, seg: f.seg, nama: f.nama, ukuran: f.ukuran, diunggah: f.diunggah, oleh: f.oleh, bag: jkBag(f) }));
   // Hak akses rute = sama dengan server: '*' semua peran, 'A' Super Admin saja, ['menu',…] butuh salah satu menu
   const ROLES = {
@@ -549,7 +565,7 @@ window.DemoAPI = (() => {
     'analisa.pak.konfig': ['analisa'], 'analisa.pak.simpan': 'A', 'import.info': 'A', 'import.peta': 'A', 'import.peta.simpan': 'A',
     'analisa.pak.docs': 'A', 'akses.info': 'A', 'akses.simpan': 'A', 'akses.cek': 'A', 'pmi.pt.info': 'A', 'pmi.pt.baca': 'A', 'pmi.pt.simpan': 'A', 'pmi.pt.hapus': 'A',
     'cache.refresh': 'A', 'data.tanggal.hapus': 'A', 'analisa.data.ubah': ['analisa'], 'pipeline.list': ['pipeline'], 'pipeline.simpan': ['pipeline'], 'pipeline.hapus': ['pipeline'],   // v1.7
-    'juklak.unggah': 'A', 'juklak.hapus': 'A', 'performa.setel': 'A', 'performa.riwayat': 'A'                                                        // v1.14 (list & ambil: semua peran)
+    'juklak.hapus': 'A', 'performa.setel': 'A', 'performa.riwayat': 'A'                                                        // v1.14 (list & ambil: semua peran)
   };
   const boleh = (u, a) => { const r = ROLES[a]; if (!r || u.peran === 'Admin') return true; if (r === 'A') return false; const m = menuPeran(u.peran); return r.some((x) => m.includes(x)); };
 
@@ -1071,7 +1087,7 @@ window.DemoAPI = (() => {
         pipe.splice(i, 1); return ok({ id: d.id }, 'Pipeline dihapus.');
       }
       // ----- v1.14 Juklak (sama dengan server: PDF saja, maks 6 MB, nama sama → DUPLIKAT kecuali ganti)
-      case 'juklak.list': return ok({ files: juklakDaftar(), folder: ['SME', 'SBP'], bolehUbah: u.peran === 'Admin', maks: JK_MAKS, bagByte: JK_BAG_BYTE });
+      case 'juklak.list': return ok({ files: juklakDaftar(), folder: ['SME', 'SBP'], bolehUbah: u.peran === 'Admin', bolehUnggah: jkBolehUnggah(u), npp: u.npp, maks: JK_MAKS, bagByte: JK_BAG_BYTE });
       case 'juklak.ambil': {
         const f = juklak.find((x) => x.id === d.id);
         if (!f) return fail('Berkas Juklak tidak ditemukan (mungkin sudah dihapus). Muat ulang halaman.', 'NOT_FOUND');
@@ -1084,6 +1100,7 @@ window.DemoAPI = (() => {
         return ok({ id: f.id, nama: f.nama, ukuran: f.ukuran, base64: f.b64 });
       }
       case 'juklak.unggah': {
+        if (!jkBolehUnggah(u)) return fail('Peran Anda hanya dapat melihat & mengunduh Juklak.', 'FORBIDDEN');     // v1.18
         const seg = String(d.seg || '').toUpperCase();
         if (!['SME', 'SBP'].includes(seg)) return fail('Folder Juklak tidak dikenal. Pilih SME atau SBP.', 'VALIDATION');
         let nama = String(d.nama || '').replace(/[\u0000-\u001f\\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/\.pdf$/i, '').trim().slice(0, 115).trim();
@@ -1095,6 +1112,7 @@ window.DemoAPI = (() => {
         let bin = ''; try { bin = atob(b64); } catch (e) { return fail('Berkas tidak valid.', 'VALIDATION'); }
         if (bin.length < 64 || bin.slice(0, 1029).indexOf('%PDF-') === -1 || bin.slice(-2048).indexOf('%%EOF') === -1) return fail('Berkas bukan PDF yang valid. Juklak hanya menerima file PDF (.pdf).', 'VALIDATION');
         const lama = juklak.findIndex((x) => x.seg === seg && x.nama.toLowerCase() === nama.toLowerCase());
+        if (lama > -1 && u.peran !== 'Admin' && String(juklak[lama].oleh || '').slice(0, 5) !== u.npp) return fail('Berkas "' + nama + '" sudah ada di folder Juklak ' + seg + ' dan diunggah pengguna lain. Ganti nama berkas Anda, atau minta Super Admin untuk menggantinya.', 'DUPLIKAT_LAIN', { nama });   // v1.18
         if (lama > -1 && d.ganti !== true) return fail('Berkas "' + nama + '" sudah ada di folder Juklak ' + seg + '.', 'DUPLIKAT', { nama });
         const id = 'JKL-' + ('0000' + (++jkSeq)).slice(-4);
         const f = { id, seg, nama, ukuran: bin.length, diunggah: Date.now(), oleh: u.npp + ' ' + u.nama, b64 };

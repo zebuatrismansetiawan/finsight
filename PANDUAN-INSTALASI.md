@@ -1,10 +1,74 @@
-# Panduan Instalasi FinSight v1.17.0
+# Panduan Instalasi FinSight v1.18.0
 
 Monitoring Portofolio Kredit & Penagihan — Google Apps Script (backend REST API) + frontend PWA (GitHub Pages / Vercel) + Cloudflare Worker (wajib sejak v1.12) & Turnstile (opsional, disarankan)
 
 ---
 
-## ⬆️ Upgrade ke v1.17.0 (dari v1.16.0)
+## ⬆️ Upgrade ke v1.18.0 (dari v1.17.0)
+
+Data debitur, sheet & kolom, akun, kata sandi, authenticator, token Fonnte, logo, URL `/exec`, **Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` tidak berubah.** Pengguna **tidak** perlu login ulang. **Tidak ada sheet, kolom, atau Properti skrip baru.** Fitur lain di luar 2 butir di bawah tidak diubah.
+
+> **Belum memasang v1.17.0?** Langkah di bawah sudah mencakup semua perubahan v1.17.0 — cukup jalankan langkah v1.18.0 ini, **lalu** jalankan juga fungsi `siapkanJuklak` sekali (langkah v1.17 A.3, lihat *Riwayat* di bawah).
+
+**Yang berubah di v1.18.0**
+
+| # | Bagian | Perubahan |
+|---|---|---|
+| 1a | **Performance SME — rumus Proyeksi BD** | Proyeksi BD = BD akhir bulan lalu + Pipeline − Angsuran − Penurunan + Pencairan Eksisting **+ Optimalisasi** (sebelumnya Optimalisasi dikurangi). Dihitung otomatis di tabel, baris Total, dan pratinjau jendela isian. Proyeksi Vs Baki Debet tetap = Proyeksi BD − BD akhir bulan lalu. Rumus SBP **tidak berubah** (BD akhir bulan lalu + Pipeline − Angsuran). |
+| 1b | **Performance SBP untuk BBM, SME Credit Risk & Branch Manager** | Tab **SBP** kini hanya menampilkan **PRM / ARM bawahannya** — sesuai kolom **Upliner (atasan langsung)** di menu **Pengguna & Peran**, termasuk bawahan bertingkat (mis. Branch Manager → BBM → PRM). Baris Total & grafik SBP = total bawahan saja. Bila bawahan belum diatur, tab SBP kosong dengan petunjuk. Tab **SME** untuk ketiga peran ini **tetap semua RM** (seperti v1.17). RM, PRM / ARM & Super Admin **tidak berubah**. |
+| 2 | **Juklak — hak unggah** | **RM, PRM / ARM & Business Banking Manager** kini dapat **mengunggah PDF** lewat tombol **+** pada folder (folder SME maupun SBP). Mereka hanya dapat **mengganti** berkas bernama sama yang **mereka unggah sendiri**; berkas unggahan orang lain tidak bisa ditimpa (pesan: ganti nama berkas / minta Super Admin). **SME Credit Risk & Branch Manager** (dan peran lain): **hanya lihat & unduh**. **Hapus** berkas tetap **khusus Super Admin**. Setiap unggah tercatat di Audit_Log (`UNGGAH_JUKLAK` / `GANTI_JUKLAK`, beserta NPP pengunggah); percobaan unggah oleh peran yang tidak berhak tercatat `AKSES_DITOLAK`. |
+
+**Struktur database baru:** **tidak ada.** Data bawahan memakai kolom **Upliner** sheet Pengguna yang sudah ada; pengunggah Juklak dibaca dari kolom **Oleh** sheet Juklak yang sudah ada.
+
+**Siapa boleh mengunggah Juklak** (ditentukan dari **nama peran**, sama seperti pengenalan peran RM / PRM / BBM di menu lain)
+
+| Nama peran mengandung | Unggah | Ganti berkas bernama sama | Hapus |
+|---|---|---|---|
+| Super Admin | ✅ | ✅ semua berkas | ✅ |
+| `RM` / `Relationship Manager`, `PRM` / `ARM` | ✅ | hanya unggahan sendiri | — |
+| `Business Banking Manager` / `BBM` | ✅ | hanya unggahan sendiri | — |
+| `SME Credit Risk` / `SCR`, `Branch Manager` / `BM`, peran lain | — (lihat & unduh) | — | — |
+
+**A. Backend (Apps Script)** — berkas berubah: `Kode`, `Juklak`, `Performa` (berkas lain **tidak berubah**).
+
+1. Di PowerShell:
+   ```powershell
+   cd "…\finsight-backend\gas"
+   clasp.cmd push
+   ```
+   (Atau manual: ganti **seluruh isi** `Kode`, `Juklak`, `Performa` → Simpan; bila v1.17 belum dipasang, ganti juga `Data`.)
+2. **Deploy → Kelola deployment → ✏️ Edit → Versi: Versi baru → Deploy.** URL `/exec` tetap sama. Tidak perlu menjalankan `setupAppEnvironment` maupun fungsi lain.
+
+**B. Frontend (Vercel / GitHub Pages)** — berkas berubah: `index.html`, `sw.js`, `js/app.js`, `js/juklak.js`, `js/performa.js`, `js/demo.js`, `PANDUAN-INSTALASI.md` (perintah `git add` di bawah juga mencakup `css/style.css` & `js/auth.js` dari v1.17 — aman walau sudah pernah di-commit).
+
+1. Di PowerShell (folder repository frontend):
+   ```powershell
+   git add index.html sw.js css/style.css js/app.js js/auth.js js/juklak.js js/performa.js js/demo.js PANDUAN-INSTALASI.md
+   git commit -m "FinSight v1.18.0 - Proyeksi SME + Optimalisasi, SBP per bawahan, unggah Juklak RM/PRM/BBM"
+   git push
+   ```
+2. Tunggu Vercel **Ready** → buka **https://finsightbbjba.vercel.app/sw.js** harus tertulis `finsight-v1.18.0` → buka aplikasi → **Ctrl+Shift+R** → footer **v1.18.0**.
+
+> **Urutan wajib: backend dulu, baru frontend.** Bila frontend tayang lebih dulu, tombol **+** Juklak belum muncul untuk RM / PRM / BBM, dan angka Proyeksi tetap dari server lama sampai backend diperbarui.
+
+**C. Cloudflare Worker** — **tidak berubah**.
+
+**D. Setelah upgrade (Super Admin)**
+
+| # | Tugas | Di mana |
+|---|---|---|
+| 1 | Pastikan **Upliner** setiap PRM / ARM sudah diisi (atasan langsungnya BBM, dan BBM → Branch Manager / SME Credit Risk bila bertingkat) | Pengguna & Peran → ✏️ pengguna → *Upliner (atasan langsung)* |
+| 2 | Cek tab SBP dari akun BBM / SME Credit Risk / Branch Manager | Performance → SBP: hanya bawahannya |
+| 3 | Cek Proyeksi SME | Performance → SME → ✏️ isi Optimalisasi → Proyeksi **bertambah** |
+| 4 | Cek Juklak | Akun RM: tombol **+** ada, tanpa ikon hapus · Akun Branch Manager / SME Credit Risk: tanpa tombol **+** |
+
+> **Catatan v1.18**
+> - Isian yang sudah tersimpan tidak berubah; hanya **hasil** Proyeksi SME yang dihitung ulang dengan rumus baru (Optimalisasi ditambahkan).
+> - PRM / ARM tanpa NPP terdaftar di menu Pengguna (mis. NPP di base data yang belum punya akun) tidak bisa menjadi bawahan siapa pun, sehingga hanya terlihat oleh Super Admin di tab SBP.
+> - **Uji otomatis backend** (repository backend): `node test/v118.test.js` → **44 lulus**; `node test/v117.test.js` → **69 lulus**; `node test/v116.test.js` → **67 lulus**; `node test/v115.test.js` → **37 lulus**; `node test/v114.test.js` → **47 lulus**; `node test/v113.test.js` → **48 lulus**; `node test/tahap-a.test.js` → **146 lulus**.
+
+<details>
+<summary><b>Riwayat: upgrade v1.17.0 (dari v1.16.0) — Juklak siap saji, responsif, Performance Movement SME / SBP</b></summary>
 
 Data debitur, sheet & kolom lama, akun, kata sandi, authenticator, token Fonnte, logo, URL `/exec`, **Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` tidak berubah.** Pengguna **tidak** perlu login ulang. Fitur lain di luar 3 butir di bawah tidak diubah.
 
@@ -101,6 +165,8 @@ Izin Google tidak bertambah.
 > - Angka **Angsuran SBP** memakai kolom `Angsuran` database **apa adanya** (pokok + bunga), sama dengan v1.16.
 > - Uji coba "menandai menu dulu baru menggambar halaman" tidak dipasang: diukur di CPU 4× lebih lambat, tidak ada perbaikan nyata (halaman justru tampil ±15 ms lebih lambat).
 > - **Uji otomatis backend** (repository backend): `node test/v117.test.js` → **69 lulus**; `node test/v116.test.js` → **67 lulus**; `node test/v115.test.js` → **37 lulus**; `node test/v114.test.js` → **47 lulus**; `node test/v113.test.js` → **48 lulus**; `node test/tahap-a.test.js` → **146 lulus**.
+
+</details>
 
 <details>
 <summary><b>Riwayat: upgrade v1.16.0 (dari v1.15.0 / v1.14.0) — menu Performance per RM / PRM-ARM</b></summary>
@@ -1646,8 +1712,9 @@ Menu **Juklak** menyimpan petunjuk pelaksanaan kredit dalam bentuk **PDF** di 2 
 
 | Siapa | Dapat |
 |---|---|
-| Semua peran | Membuka folder, membaca PDF (tab baru), mengunduh PDF |
-| Super Admin | + Unggah PDF (tombol **+** pada folder), ganti berkas bernama sama, hapus berkas (ikon 🗑️) |
+| Semua peran (termasuk SME Credit Risk & Branch Manager) | Membuka folder, membaca PDF (tab baru), mengunduh PDF |
+| RM, PRM / ARM, Business Banking Manager (v1.18) | + Unggah PDF (tombol **+** pada folder SME / SBP), ganti berkas bernama sama **yang diunggah sendiri** |
+| Super Admin | + Unggah PDF, ganti berkas bernama sama milik siapa pun, hapus berkas (ikon 🗑️) |
 
 - **Cara pakai:** klik folder → folder terbuka & berkas mengipas → klik berkas untuk membaca. Klik di luar folder / tekan **Esc** untuk menutup. Daftar lengkap ada di bawah folder (tab *Juklak SME* / *Juklak SBP*).
 - **Penyimpanan:** PDF disimpan **privat** di Google Drive (📂 FinSight → 📂 Juklak → SME / SBP) dan daftarnya di sheet `Juklak`. Berkas hanya dapat diambil lewat aplikasi oleh pengguna yang login — tidak ada tautan publik.
@@ -1665,11 +1732,11 @@ Menu **Performance** menampilkan *Movement* Baki Debet per **RM** (tab **SME**) 
 | Siapa | Melihat | Mengisi kolom manual |
 |---|---|---|
 | RM, PRM / ARM | Barisnya sendiri | Barisnya sendiri |
-| Business Banking Manager, SME Credit Risk, Branch Manager | Semua RM & PRM / ARM + baris Total | Bawahannya (sesuai pengaturan atasan di menu Pengguna) |
+| Business Banking Manager, SME Credit Risk, Branch Manager | Tab SME: semua RM + Total · Tab SBP: **PRM / ARM bawahannya** + Total (v1.18) | Bawahannya (sesuai Upliner di menu Pengguna) |
 | Super Admin | Semua + baris Total | Semua + **Riwayat bulan lalu** |
 
 - **Kolom Baki Debet:** `Jan 26` … `Nov 26` = posisi akhir bulan; kolom terkini (mis. `02 Dec 26`) langsung dari database; ▲ / ▼ = selisih dengan bulan sebelumnya. Bulan yang tampil dipilih lewat chip (bawaan 3 bulan terakhir + terkini).
-- **SME:** Proyeksi BD = BD akhir bulan lalu + Pipeline − Angsuran − Penurunan + Pencairan Eksisting − Optimalisasi (semua isian manual).
+- **SME:** Proyeksi BD = BD akhir bulan lalu + Pipeline − Angsuran − Penurunan + Pencairan Eksisting + Optimalisasi (semua isian manual; v1.18: Optimalisasi ditambahkan).
 - **SBP:** Proyeksi BD = BD akhir bulan lalu + Pipeline − Angsuran (Pipeline manual, Angsuran otomatis dari database).
 - **Proyeksi Vs Baki Debet** = Proyeksi BD − BD akhir bulan lalu.
 - **Grafik:** garis Baki Debet Januari–Desember tahun berjalan (pimpinan: total segmen; RM / PRM / ARM: miliknya).

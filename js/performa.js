@@ -6,10 +6,11 @@
    - Tabel Movement: Baki Debet posisi akhir bulan (Jan 26 … Nov 26) + kolom terkini (mis. 02 Dec 26)
      langsung dari database, kenaikan / penurunan (▲ / ▼) dibanding bulan sebelumnya. Bulan yang tampil
      bisa dipilih / diciutkan (bawaan: 3 bulan terakhir + terkini).
-   - SME : Proyeksi BD = BD akhir bulan lalu + Pipeline − Angsuran − Penurunan + Pencairan Eksisting − Optimalisasi
+   - SME : Proyeksi BD = BD akhir bulan lalu + Pipeline − Angsuran − Penurunan + Pencairan Eksisting + Optimalisasi (v1.18)
      SBP : Proyeksi BD = BD akhir bulan lalu + Pipeline − Angsuran (Angsuran otomatis dari database)
      Proyeksi vs Baki Debet = Proyeksi BD − BD akhir bulan lalu.
    - Isian manual lewat jendela "Isi" per baris (Rupiah penuh). Hak lihat & ubah ditentukan server.
+     v1.18: BBM, SME Credit Risk & Branch Manager → sub-page SBP hanya PRM / ARM bawahannya.
    - Data dimuat di belakang layar saat aplikasi dibuka (1 panggilan, paralel), disimpan per sesi.
    ========================================================================== */
 'use strict';
@@ -118,7 +119,7 @@ Pages.performance = {
     if (D.menghitung) h += `<div class="alert alert-info pf-note">${ic('info', 16)}<div>Posisi akhir bulan sebelumnya sedang dihitung otomatis dari base data (±5 menit). Kolom bulan akan terisi setelah halaman dimuat ulang nanti.</div></div>`;
     if (D.dasar.kini) h += `<div class="alert alert-warn pf-note">${ic('alertc', 16)}<div>Posisi akhir bulan lalu (${esc(perfLbl(D.dasar.p))}) belum tersedia, sehingga Proyeksi sementara memakai <b>Baki Debet terkini</b>.${D.admin ? ' Lengkapi lewat tombol <b>Riwayat bulan lalu</b>.' : ''}</div></div>`;
     if (!S.rows.length) {
-      h += `<div class="card pad pf-kosong">${ic('users', 26)}<b>Belum ada data Performance ${esc(PERF.seg)}</b><span class="muted">${D.semua ? 'Belum ada ' + (sbp ? 'PRM / ARM' : 'RM') + ' di base data maupun riwayat.' : 'NPP Anda belum tercatat sebagai ' + (sbp ? 'PRM / ARM' : 'RM') + ' di kolom <b>NPP_RM</b> base data. Hubungi Super Admin bila seharusnya ada.'}</span></div>`;
+      h += `<div class="card pad pf-kosong">${ic('users', 26)}<b>Belum ada data Performance ${esc(PERF.seg)}</b><span class="muted">${S.belum ? 'Belum ada PRM / ARM bawahan yang diatur untuk akun Anda. Minta Super Admin mengisi <b>Upliner (atasan langsung)</b> PRM / ARM di menu <b>Pengguna & Peran</b>.' : S.bawahan ? 'PRM / ARM bawahan Anda belum memiliki data di base data maupun riwayat.' : D.semua ? 'Belum ada ' + (sbp ? 'PRM / ARM' : 'RM') + ' di base data maupun riwayat.' : 'NPP Anda belum tercatat sebagai ' + (sbp ? 'PRM / ARM' : 'RM') + ' di kolom <b>NPP_RM</b> base data. Hubungi Super Admin bila seharusnya ada.'}</span></div>`;
       return h + '</div>';
     }
     h += this.grafik(D, S);
@@ -137,7 +138,7 @@ Pages.performance = {
     const iK = B.findIndex((b) => b.kini), kini = iK > -1 ? B[iK].v : (ada.length ? ada[ada.length - 1].v : 0);
     const dasar = S.total.dasar, ubah = !D.dasar.kini && dasar ? (kini - dasar) / dasar * 100 : null;
     const judul = D.semua ? `Pergerakan Total Baki Debet ${PERF.seg} ${D.tahun}` : `Pergerakan Baki Debet ${D.tahun}`;
-    const sub = D.semua ? `Total ${S.rows.length} ${PERF.seg === 'SBP' ? 'PRM / ARM' : 'RM'} • posisi akhir bulan Januari–Desember, ${esc(perfLbl(D.per))} = posisi terkini ${esc(perfTgl(D.tgl))}.` : `${esc(S.rows[0].nama)} • posisi akhir bulan Januari–Desember, ${esc(perfLbl(D.per))} = posisi terkini ${esc(perfTgl(D.tgl))}.`;
+    const sub = D.semua ? `Total ${S.rows.length} ${PERF.seg === 'SBP' ? 'PRM / ARM' : 'RM'}${S.bawahan ? ' bawahan Anda' : ''} • posisi akhir bulan Januari–Desember, ${esc(perfLbl(D.per))} = posisi terkini ${esc(perfTgl(D.tgl))}.` : `${esc(S.rows[0].nama)} • posisi akhir bulan Januari–Desember, ${esc(perfLbl(D.per))} = posisi terkini ${esc(perfTgl(D.tgl))}.`;
     return `<section class="card pf-grf"><div class="card-h pad"><div><h3>${ic('up', 18, 'pink')} ${esc(judul)}</h3><p>${sub}</p></div>
       <div class="pf-angka"><b class="tnum">${U.rpS(kini)}</b>${ubah === null ? '' : `<span class="pill ${ubah >= 0 ? 'pill-pos' : 'pill-neg'}" title="${esc(perfTgl(D.tgl))} dibanding ${esc(perfLbl(D.dasar.p))}">${ubah >= 0 ? '▲' : '▼'} ${perfS(Math.abs(kini - dasar))} (${U.dec(Math.abs(ubah), 1)}%) vs ${esc(perfLbl(D.dasar.p))}</span>`}</div></div>
       <div class="pf-lg"><span><i class="pf-lg-a"></i>Baki Debet akhir bulan</span><span><i class="pv-lg-k"></i>Posisi terkini (${esc(perfTgl(D.tgl))})</span></div>
@@ -256,8 +257,8 @@ Pages.performance = {
         ${kolIsi.map(([f]) => `<td class="num"><b>${U.rpS(T[f])}</b></td>`).join('')}
         <td class="num pv-proy"><b>${U.rpS(T.proy)}</b></td><td class="num">${sel(T.sel)}</td></tr></tfoot>` : '';
     const dasarL = D.dasar.kini ? 'BD terkini' : 'BD ' + perfLbl(D.dasar.p);
-    const rumus = sbp ? `${dasarL} + Pipeline − Angsuran` : `${dasarL} + Pipeline − Angsuran − Penurunan + Pencairan Eksisting − Optimalisasi`;
-    return `<section class="card pv-mv"><div class="card-h pad"><div><h3>${ic('list', 18, 'pink')} Movement ${sbp ? 'PRM / ARM SBP' : 'RM SME'}</h3><p>${D.semua ? 'Semua ' + (sbp ? 'PRM / ARM' : 'RM') + ' di database' : 'Performance Anda'} • nominal dalam Rp (Jt / M) • ▲ / ▼ = naik / turun dibanding bulan sebelumnya.</p></div></div>
+    const rumus = sbp ? `${dasarL} + Pipeline − Angsuran` : `${dasarL} + Pipeline − Angsuran − Penurunan + Pencairan Eksisting + Optimalisasi`;
+    return `<section class="card pv-mv"><div class="card-h pad"><div><h3>${ic('list', 18, 'pink')} Movement ${sbp ? 'PRM / ARM SBP' : 'RM SME'}</h3><p>${S.bawahan ? 'PRM / ARM bawahan Anda' : D.semua ? 'Semua ' + (sbp ? 'PRM / ARM' : 'RM') + ' di database' : 'Performance Anda'} • nominal dalam Rp (Jt / M) • ▲ / ▼ = naik / turun dibanding bulan sebelumnya.</p></div></div>
       <div class="pv-bln"><span class="lbl">${ic('calendar', 13)} Bulan</span><div class="pv-chips">${chips}</div>
         <div class="pv-bln-a"><button type="button" class="btn-link" data-act="blnN" data-n="3">3 terakhir</button><button type="button" class="btn-link" data-act="blnN" data-n="99">Semua</button><button type="button" class="btn-link" data-act="blnN" data-n="0">Ciutkan</button></div></div>
       <div class="tbl-wrap pv-wrap"><table class="tbl sm pv-t">
@@ -289,14 +290,14 @@ Pages.performance = {
     const nilai = () => { const o = {}; inp.forEach((el) => { o[el.dataset.f] = this.baca(el.value); }); return o; };
     const hasil = () => {
       const v = nilai(), pipe = v.pipe || 0, an = sbp ? r.an : v.an || 0;
-      const proy = r.dasar + pipe - an - (sbp ? 0 : (v.turun || 0) - (v.cair || 0) + (v.opt || 0));
+      const proy = r.dasar + pipe - an + (sbp ? 0 : -(v.turun || 0) + (v.cair || 0) + (v.opt || 0));   // v1.18: + Optimalisasi
       const s = proy - r.dasar;
       q('#pvHasil').innerHTML = `<div><span>Proyeksi BD</span><b class="tnum pf-proy">${U.rpS(proy)}</b><small class="muted tnum">${U.rp(proy)}</small></div>
         <div><span>Proyeksi Vs Baki Debet</span><b class="tnum ${s > 0 ? 'pos' : s < 0 ? 'neg' : ''}">${s > 0 ? '+' : ''}${U.rpS(s)}</b><small class="muted tnum">${s > 0 ? '+' : ''}${U.rp(s)}</small></div>`;
       inp.forEach((el) => { const h = q(`[data-h="${el.dataset.f}"]`); if (h) h.textContent = U.rpS(this.baca(el.value)); });
     };
     inp.forEach((el) => {
-      el.addEventListener('focus', () => { const v = this.baca(el.value); el.value = v ? String(v) : ''; setTimeout(() => el.select(), 0); });
+      el.addEventListener('focus', () => { const v = this.baca(el.value); el.value = v ? String(v) : ''; el.select(); });
       el.addEventListener('blur', () => { el.value = U.num(this.baca(el.value)); });
       el.addEventListener('input', hasil);
       el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); q('[data-x=simpan]').click(); } });

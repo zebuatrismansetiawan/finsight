@@ -12,6 +12,7 @@
      dimuat di belakang layar saat aplikasi dibuka (1 batch) & disimpan per sesi → menu terbuka instan.
      PDF diambil paralel per bagian (≤ 8), disimpan di memori & Cache Storage selama sesi (dihapus saat
      keluar), mulai diambil saat kursor/jari menyentuh berkas, dan menampilkan persen di tab pemuat.
+   v1.18: unggah juga untuk RM, PRM / ARM & BBM (tombol + pada folder); ganti hanya berkas sendiri; hapus = Super Admin.
    v1.17: server menyimpan salinan "bagian siap saji" (±1 MB teks base64 per bagian) → tiap bagian dibaca
      langsung tanpa mengolah PDF utuh. Bagian disusun menurut posisi byte (a) & diperiksa kelengkapannya.
      Tab pemuat menampilkan bilah bergerak + detik selama server menyiapkan (tidak lagi diam di "0%").
@@ -365,7 +366,9 @@ Pages.juklak = {
   buka: '',              // folder yang sedang terbuka (dipulihkan saat halaman digambar ulang)
   sudahMasuk: false,     // animasi "merakit diri" hanya sekali per sesi
   folder: {},
-  admin() { return !!(JUKLAK.data && JUKLAK.data.bolehUbah); },
+  admin() { return !!(JUKLAK.data && JUKLAK.data.bolehUbah); },                       // hapus berkas = Super Admin
+  /** v1.18: boleh mengunggah (Super Admin, RM, PRM / ARM, BBM) — dari server; server lama → Super Admin saja. */
+  bolehUnggah() { const d = JUKLAK.data; return !!d && (d.bolehUnggah !== undefined ? !!d.bolehUnggah : !!d.bolehUbah); },
   files(seg) { return ((JUKLAK.data && JUKLAK.data.files) || []).filter((f) => f.seg === seg); },
   ukuran(b) { return b >= 1048576 ? U.dec(b / 1048576, 1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; },
   render() {
@@ -386,7 +389,7 @@ Pages.juklak = {
   },
   daftar() {
     const { esc, ic } = U;
-    const g = this.aktif, L = this.files(g).slice().reverse(), admin = this.admin();
+    const g = this.aktif, L = this.files(g).slice().reverse(), admin = this.admin(), unggah = this.bolehUnggah();
     const tab = JUKLAK_SEG.map((s) => `<a href="#" data-act="pilih" data-seg="${s}" class="${s === g ? 'on' : ''}">${ic(s === 'SME' ? 'building' : 'store', 16)}<span>Juklak ${s}</span><em>${U.num(this.files(s).length)}</em></a>`).join('');
     const isi = L.length ? `<ul class="jk-l">${L.map((f) => `<li class="jk-i">
         <span class="jk-ic">${ic('pdf', 20)}</span>
@@ -394,8 +397,8 @@ Pages.juklak = {
         <span class="jk-a"><button class="btn btn-sm btn-secondary" data-act="buka" data-id="${esc(f.id)}">${ic('eye', 15)}<span class="hide-m">Buka</span></button>
           <button class="btn btn-sm btn-secondary" data-act="unduh" data-id="${esc(f.id)}" aria-label="Unduh ${esc(f.nama)}">${ic('download', 15)}<span class="hide-m">Unduh</span></button>
           ${admin ? `<button class="btn-icon sm jk-del" data-act="hapus" data-id="${esc(f.id)}" aria-label="Hapus ${esc(f.nama)}" title="Hapus">${ic('trash', 15)}</button>` : ''}</span></li>`).join('')}</ul>`
-      : `<div class="jk-kosong">${ic('filetext', 26)}<b>Belum ada Juklak ${esc(g)}</b><span class="muted">${admin ? 'Unggah berkas PDF lewat tombol <b>+</b> pada folder Juklak ' + esc(g) + ' di atas.' : 'Berkas akan tampil di sini setelah Super Admin mengunggahnya.'}</span></div>`;
-    return `<div class="card-h pad"><div><h3>${ic('bookopen', 18, 'pink')} Isi folder Juklak ${esc(g)}</h3><p>${U.num(L.length)} berkas PDF${admin ? ` • maks. ${this.ukuran((JUKLAK.data && JUKLAK.data.maks) || 6291456)} per berkas` : ''}</p></div>
+      : `<div class="jk-kosong">${ic('filetext', 26)}<b>Belum ada Juklak ${esc(g)}</b><span class="muted">${unggah ? 'Unggah berkas PDF lewat tombol <b>+</b> pada folder Juklak ' + esc(g) + ' di atas.' : 'Berkas akan tampil di sini setelah diunggah.'}</span></div>`;
+    return `<div class="card-h pad"><div><h3>${ic('bookopen', 18, 'pink')} Isi folder Juklak ${esc(g)}</h3><p>${U.num(L.length)} berkas PDF${unggah ? ` • maks. ${this.ukuran((JUKLAK.data && JUKLAK.data.maks) || 6291456)} per berkas` : ''}</p></div>
       <nav class="subnav jk-tab" aria-label="Pilih folder">${tab}</nav></div>${isi}`;
   },
   /** Lebar folder: 340 px di layar lebar, menyesuaikan layar HP. */
@@ -408,7 +411,7 @@ Pages.juklak = {
     const inp = root.querySelector('#jkFile');
     if (inp) inp.onchange = () => { const f = inp.files && inp.files[0]; inp.value = ''; if (f) this.unggah(f, this.target || this.aktif); };
     this.folder = {};
-    const admin = this.admin();
+    const admin = this.bolehUnggah();                                       // v1.18: tombol + untuk semua yang boleh mengunggah
     root.querySelectorAll('.jk-f').forEach((host, i) => {
       const seg = host.dataset.seg;
       this.folder[seg] = GF.buat(host, {
@@ -505,7 +508,12 @@ Pages.juklak = {
     }
     const nama = file.name.replace(/\.pdf$/i, '') + '.pdf';
     let ganti = false;
-    if (this.files(seg).some((f) => f.nama.toLowerCase() === nama.toLowerCase())) {
+    const sama = this.files(seg).find((f) => f.nama.toLowerCase() === nama.toLowerCase());
+    // v1.18: selain Super Admin hanya boleh mengganti berkas unggahannya sendiri (server memeriksa ulang)
+    if (sama && !this.admin() && String(sama.oleh || '').slice(0, 5) !== String((JUKLAK.data && JUKLAK.data.npp) || '')) {
+      return U.toast(`Berkas "${nama}" sudah ada di folder Juklak ${seg} dan diunggah pengguna lain. Ganti nama berkas Anda, atau minta Super Admin untuk menggantinya.`, 'err', 7000);
+    }
+    if (sama) {
       if (!await U.konfirmasi({ title: 'Ganti berkas lama?', body: `Folder <b>Juklak ${U.esc(seg)}</b> sudah berisi <b>${U.esc(nama)}</b>. Berkas lama akan diganti dengan yang baru (berkas lama dipindah ke Sampah Google Drive).`, ok: 'Ganti berkas' })) return;
       ganti = true;
     }
