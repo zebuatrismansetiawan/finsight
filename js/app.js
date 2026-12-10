@@ -194,7 +194,7 @@ const SEG = (() => {
 // ============================================================================
 //  APLIKASI
 // ============================================================================
-const VERSI_APP = '1.16.0';   // versi frontend (config.js milik Anda tidak perlu diubah)
+const VERSI_APP = '1.17.0';   // versi frontend (config.js milik Anda tidak perlu diubah)
 const App = (() => {
   const { $, $$, esc, ic } = U;
   let halaman = 'dashboard';
@@ -224,7 +224,7 @@ const App = (() => {
   function hapusLokal() {
     DSC.clear(); Api.bersihkanSesiLokal();
     if (typeof JkSesi !== 'undefined') JkSesi.hapus();                                   // v1.15: + daftar & PDF Juklak sesi
-    if (typeof PERF !== 'undefined') { PERF.c.clear(); Object.assign(PERF, { k: '', tahun: '', per: '', isi: null, skPilih: '' }); }   // v1.16: data Performance
+    if (typeof PerfData !== 'undefined' && PerfData.hapus) PerfData.hapus();             // v1.16/v1.17: data Performance
   }
   /** v1.11.1: saat login berhasil, buang cache dataset milik NPP lain. */
   function hapusCacheLain(npp) {
@@ -299,7 +299,7 @@ const App = (() => {
   }
 
   // ---------- Mulai ----------
-  async function mulai() {
+  async function mulai(bootAwal) {
     if (!Api.sesi) { hapusLokal(); return Auth.tampil(Idle.pesan()); }   // v1.11.1: tanpa sesi → bersihkan cache dulu
     if (Idle.kedaluwarsa()) return Idle.keluar();
     Idle.reset(); Idle.mulai();
@@ -308,7 +308,8 @@ const App = (() => {
     const adaCache = muatLokal();
     shell();
     if (adaCache) render(); else $('#view').innerHTML = skeleton();
-    const r = await Api.call('boot', { ver: adaCache ? S.ver : '' });
+    // v1.17: boot sudah ikut di respons login (1 panggilan) → langsung dipakai; selain itu dimuat seperti biasa
+    const r = bootAwal && bootAwal.me && bootAwal.me.npp === (Api.sesi.me || {}).npp ? { success: true, data: bootAwal } : await Api.call('boot', { ver: adaCache ? S.ver : '' });
     if (!r.success) {
       if (r.code === 'AUTH') return;
       if (!adaCache) $('#view').innerHTML = kosong('offline', 'Gagal memuat data', esc(r.message) + '<br><button class="btn btn-primary mt" data-g="reload">Coba lagi</button>');
@@ -336,13 +337,11 @@ const App = (() => {
     const jk = typeof JUKLAK !== 'undefined' && boleh('juklak') && !JUKLAK.muat && (!JUKLAK.data || Date.now() - JUKLAK.t > 60000);
     if (jk) { calls.push({ action: 'juklak.list', data: {} }); JUKLAK.muat = true; }
     const iJk = calls.length - 1;
-    // v1.16: menu Performance terbuka instan (data diri sendiri / orang pertama dalam cakupan) — batch yang sama
-    const P0 = { k: '', tahun: '', periode: '' };
-    const pf = typeof PerfData !== 'undefined' && boleh('performance') && !PerfData.ambil(P0) && !PerfData.sedang(P0);
-    if (pf) calls.push({ action: 'performa.data', data: P0 });
+    // v1.17 (gas-scale-turbo2): data Performance diambil TERPISAH & paralel (bukan di batch yang sama) agar
+    // daftar ringan di atas (Juklak, log, pipeline) tidak ikut menunggu perhitungan Performance.
+    if (typeof PerfData !== 'undefined' && boleh('performance') && PerfData.perlu()) PerfData.muat(true);
     const r = await Api.batch(calls);
     if (jk) { JUKLAK.muat = false; Pages.juklak.terima(r.success ? r.data.results[iJk] : r, true); }
-    if (pf && r.success) Pages.performance.terima(P0, r.data.results[calls.length - 1], true);
     if (!r.success) return;
     const [lg, us, st, tp, bs] = r.data.results;
     const pl = pipa ? r.data.results[iPl] : null;
@@ -357,6 +356,9 @@ const App = (() => {
     notifikasi();
     if (['log', 'pengguna', 'pengaturan', 'template'].includes(halaman)) render();
     prefetchTgl();                                            // v1.8: filter tanggal instan
+    // v1.17: menu Analisa ikut disiapkan saat perangkat senggang (1 batch) → buka pertama tanpa menunggu server
+    const siapAnalisa = () => { if (S.me && halaman !== 'analisa' && typeof PKU !== 'undefined' && !PKU.k && !PKU.muat && boleh('analisa') && (typeof AN === 'undefined' || AN.jenis === 'pak') && !(navigator.connection && navigator.connection.saveData)) PAKUI.muatAwal(); };
+    if (window.requestIdleCallback) requestIdleCallback(siapAnalisa, { timeout: 4000 }); else setTimeout(siapAnalisa, 2500);
   }
 
   // ---------- Shell (sidebar + header + footer) ----------
@@ -1148,7 +1150,7 @@ const App = (() => {
       const id = a.getAttribute('href').slice(2).split(/[?/]/)[0];
       if (id === 'juklak' && typeof JUKLAK !== 'undefined' && !JUKLAK.data && !JUKLAK.muat && boleh('juklak')) Pages.juklak.muatData();
       else if (id === 'analisa' && typeof PKU !== 'undefined' && !PKU.k && !PKU.muat && boleh('analisa') && (typeof AN === 'undefined' || AN.jenis === 'pak')) PAKUI.muatAwal();
-      else if (id === 'performance' && typeof PerfData !== 'undefined' && boleh('performance') && !PerfData.ambil() && !PerfData.sedang()) PerfData.muat(null, true);   // v1.16
+      else if (id === 'performance' && typeof PerfData !== 'undefined' && boleh('performance') && PerfData.perlu()) PerfData.muat(true);   // v1.17
     };
     ['pointerover', 'touchstart', 'focusin'].forEach((ev) => document.addEventListener(ev, niatMenu, { passive: true }));
     document.addEventListener('click', async (e) => {

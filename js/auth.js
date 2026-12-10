@@ -308,7 +308,8 @@ const Auth = (() => {
       fO.onsubmit = async (e) => {
         e.preventDefault();
         if (!/^\d{6}$/.test(o.value)) return salah('Masukkan 6 digit kode dari aplikasi authenticator.');
-        await kirim(st.langkah === 'SETUP_2FA' ? 'auth.verifikasi2fa' : 'auth.otp', { tiket: st.tiket, kode: o.value });
+        // v1.17: minta data awal (boot) ikut di respons login → dashboard tanpa menunggu panggilan kedua
+        await kirim(st.langkah === 'SETUP_2FA' ? 'auth.verifikasi2fa' : 'auth.otp', Object.assign({ tiket: st.tiket, kode: o.value }, Api.serverMin('1.17.0') ? { sesudahBoot: true } : {}));
       };
       clearInterval(demoTimer);
       if (Api.DEMO && window.DemoAPI && $('#demoKode')) {
@@ -374,7 +375,7 @@ const Auth = (() => {
       S.akses = Array.isArray(d.akses) ? d.akses : null;
       App.aktif();
       U.toast('Selamat datang, ' + d.me.nama + '.', 'ok');
-      App.mulai();
+      App.mulai(d.boot && d.boot.me ? d.boot : null);   // v1.17: boot dari respons login (bila server mengirim)
       return;
     }
     render();

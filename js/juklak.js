@@ -12,6 +12,9 @@
      dimuat di belakang layar saat aplikasi dibuka (1 batch) & disimpan per sesi → menu terbuka instan.
      PDF diambil paralel per bagian (≤ 8), disimpan di memori & Cache Storage selama sesi (dihapus saat
      keluar), mulai diambil saat kursor/jari menyentuh berkas, dan menampilkan persen di tab pemuat.
+   v1.17: server menyimpan salinan "bagian siap saji" (±1 MB teks base64 per bagian) → tiap bagian dibaca
+     langsung tanpa mengolah PDF utuh. Bagian disusun menurut posisi byte (a) & diperiksa kelengkapannya.
+     Tab pemuat menampilkan bilah bergerak + detik selama server menyiapkan (tidak lagi diam di "0%").
    ========================================================================== */
 'use strict';
 
@@ -547,19 +550,34 @@ Pages.juklak = {
   async tarik(f, lapor) {
     const simpanan = await JkCache.ambil(f);
     if (simpanan) { lapor(100); return simpanan; }
-    // server ≥ v1.15 mendukung bagian; server lama → 1 permintaan utuh
-    const n = Api.serverMin('1.15.0') ? Math.max(1, Math.min(JK_MAKS_BAG, Math.ceil((Number(f.ukuran) || 0) / JK_BAG))) : 1;
+    // v1.17: server punya bagian siap saji → jumlah bagian dari server; server ≥ v1.15 → bagian ±900 KB; lebih lama → utuh
+    const siap = Api.serverMin('1.17.0') && (Number(f.bag) || 0) > 1;
+    const n = siap ? Math.min(JK_MAKS_BAG, Number(f.bag)) : Api.serverMin('1.15.0') ? Math.max(1, Math.min(JK_MAKS_BAG, Math.ceil((Number(f.ukuran) || 0) / JK_BAG))) : 1;
+    const uk = siap ? Number((JUKLAK.data && JUKLAK.data.bagByte) || 786432) : 0;
+    const t0 = Date.now();
     let selesai = 0;
     lapor(0);
     const satu = async (bag) => {
-      const r = await Api.call('juklak.ambil', n > 1 ? { id: f.id, bag, dari: n } : { id: f.id }, { timeout: 120000 });
+      const r = await Api.call('juklak.ambil', n > 1 ? Object.assign({ id: f.id, bag, dari: n }, uk ? { uk } : {}) : { id: f.id }, { timeout: 120000 });
       if (!r.success) throw new Error(r.message || 'Berkas tidak dapat diambil.');
       lapor(Math.round(++selesai / n * 100));
       return r.data;
     };
     const hasil = await Promise.all(Array.from({ length: n }, (_, i) => satu(i)));
-    const bagian = hasil[0].bag === undefined ? [hasil[0]] : hasil.slice().sort((a, b) => a.bag - b.bag);
-    const blob = new Blob(bagian.map((x) => U.b64ToBlob(x.base64 || '', 'application/pdf')), { type: 'application/pdf' });
+    let blob;
+    if (hasil.length > 1 && hasil.every((x) => typeof x.a === 'number')) {
+      // v1.17: susun menurut posisi byte & pastikan tidak ada celah / tumpang tindih
+      const L = hasil.map((x) => ({ a: x.a, b: U.b64ToBlob(x.base64 || '', 'application/pdf') })).sort((p, q) => p.a - q.a);
+      let pos = 0;
+      for (const x of L) { if (x.a !== pos) throw new Error('Berkas terunduh tidak lengkap. Coba buka sekali lagi.'); pos += x.b.size; }
+      if (hasil[0].ukuran && pos !== Number(hasil[0].ukuran)) throw new Error('Ukuran berkas tidak cocok. Coba buka sekali lagi.');
+      blob = new Blob(L.map((x) => x.b), { type: 'application/pdf' });
+    } else {
+      const bagian = hasil[0].bag === undefined ? [hasil[0]] : hasil.slice().sort((a, b) => a.bag - b.bag);
+      blob = new Blob(bagian.map((x) => U.b64ToBlob(x.base64 || '', 'application/pdf')), { type: 'application/pdf' });
+    }
+    const ms = Date.now() - t0;
+    if (ms > 4000) console.info(`[Juklak] ${f.nama}: ${n} bagian${siap ? ' siap saji' : ''}, ${U.dec(blob.size / 1048576, 1)} MB, ${U.dec(ms / 1000, 1)} dtk`);
     JkCache.simpan(f, blob);
     return blob;
   },
@@ -596,26 +614,42 @@ Pages.juklak = {
       U.toast(e.message, 'err');
     }
   },
-  /** Isi tab pemuat: nama berkas + bilah persen; saat selesai disertai tautan unduh cadangan. */
+  /**
+   * Isi tab pemuat: nama berkas + bilah. v1.17: selama server menyiapkan (belum ada bagian selesai) bilah
+   * bergerak (indeterminate) + hitungan detik, lalu persen per bagian; saat selesai disertai tautan unduh cadangan.
+   */
   tabPemuat(w, f) {
     try {
-      const d = w.document;
+      const d = w.document, mulai = Date.now();
       d.title = 'Memuat ' + f.nama;
       d.body.style.cssText = 'font:15px system-ui,sans-serif;padding:24px;color:#64748B;max-width:560px';
       d.body.textContent = '';
-      const p = d.createElement('p'), bar = d.createElement('progress'), a = d.createElement('p');
-      p.textContent = 'Memuat ' + f.nama + '…';
-      bar.max = 100; bar.value = 0; bar.style.cssText = 'width:100%;height:10px';
-      d.body.append(p, bar, a);
-      return (pct, url) => {
+      const p = d.createElement('p'), bar = d.createElement('progress'), a = d.createElement('p'), k = d.createElement('small');
+      p.style.cssText = 'margin:0 0 10px;color:#334155';
+      bar.max = 100; bar.removeAttribute('value'); bar.style.cssText = 'width:100%;height:10px';
+      k.style.cssText = 'display:block;margin-top:8px';
+      d.body.append(p, bar, k, a);
+      let pct = 0, habis = false;
+      const ukuran = this.ukuran(Number(f.ukuran) || 0);
+      const teks = () => {
+        const dtk = Math.floor((Date.now() - mulai) / 1000);
+        p.textContent = (pct >= 100 ? 'Membuka ' : pct > 0 ? 'Mengunduh ' : 'Menyiapkan ') + f.nama + (pct > 0 && pct < 100 ? ' — ' + pct + '%' : '…');
+        k.textContent = pct >= 100 ? '' : ukuran + (dtk ? ' • ' + dtk + ' dtk' : '') + (dtk >= 8 && pct === 0 ? ' • koneksi lambat, mohon tunggu' : '');
+      };
+      teks();
+      const jam = setInterval(() => { try { if (habis || w.closed) { clearInterval(jam); return; } teks(); } catch (e) { clearInterval(jam); } }, 1000);
+      return (x, url) => {
         try {
-          bar.value = pct; p.textContent = (pct >= 100 ? 'Membuka ' : 'Memuat ') + f.nama + (pct < 100 ? '… ' + pct + '%' : '…');
+          pct = x;
+          if (pct > 0) bar.value = pct; else bar.removeAttribute('value');
+          if (pct >= 100) { habis = true; clearInterval(jam); }
+          teks();
           if (url) {
             a.textContent = 'Bila PDF tidak tampil otomatis, ';
             const l = d.createElement('a'); l.href = url; l.download = f.nama; l.textContent = 'unduh berkas di sini';
             a.append(l, '.');
           }
-        } catch (e) { /* tab ditutup pengguna */ }
+        } catch (e) { clearInterval(jam); /* tab ditutup pengguna */ }
       };
     } catch (e) { return null; }
   },
@@ -626,7 +660,7 @@ Pages.juklak = {
     const besar = !JUKLAK.blob.has(f.id) && !el;
     if (besar) U.toast(`Mengunduh ${f.nama} (${this.ukuran(f.ukuran)})…`, 'info', 4000);
     try {
-      const blob = await this.ambil(f.id, el ? (p) => { if (el.isConnected && p < 100) el.innerHTML = '<span class="spin"></span><span class="tnum">' + p + '%</span>'; } : null);
+      const blob = await this.ambil(f.id, el ? (p) => { if (el.isConnected && p < 100) el.innerHTML = '<span class="spin"></span>' + (p > 0 ? '<span class="tnum">' + p + '%</span>' : ''); } : null);
       U.unduh(blob, f.nama);
       if (besar) U.toast('Berkas diunduh. Buka dari notifikasi / folder Unduhan.', 'ok');
     } catch (e) { U.toast(e.message, 'err'); }

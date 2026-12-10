@@ -1,10 +1,109 @@
-# Panduan Instalasi FinSight v1.16.0
+# Panduan Instalasi FinSight v1.17.0
 
 Monitoring Portofolio Kredit & Penagihan — Google Apps Script (backend REST API) + frontend PWA (GitHub Pages / Vercel) + Cloudflare Worker (wajib sejak v1.12) & Turnstile (opsional, disarankan)
 
 ---
 
-## ⬆️ Upgrade ke v1.16.0 (dari v1.15.0 / v1.14.0)
+## ⬆️ Upgrade ke v1.17.0 (dari v1.16.0)
+
+Data debitur, sheet & kolom lama, akun, kata sandi, authenticator, token Fonnte, logo, URL `/exec`, **Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` tidak berubah.** Pengguna **tidak** perlu login ulang. Fitur lain di luar 3 butir di bawah tidak diubah.
+
+> **Belum memasang v1.16.0?** Langkah di bawah sudah mencakup semua perubahan v1.15.0 & v1.16.0 — cukup jalankan langkah v1.17.0 ini.
+
+**Yang baru di v1.17.0**
+
+| # | Bagian | Isi |
+|---|---|---|
+| 1 | **Juklak: PDF tidak lagi tertahan di "Memuat… 0%"** | Penyebab lama: setiap bagian unduhan membuat server **membaca & mengolah PDF utuh** (diubah ke daftar angka lalu ke base64) — untuk PDF 4 MB yang diambil 5 bagian, pekerjaan itu terjadi 5 kali sekaligus, dan persen baru bergerak setelah satu bagian utuh selesai. Sekarang tiap PDF disalin **sekali** menjadi beberapa **"bagian siap saji"** (berkas teks ±1 MB, privat di Drive). Membuka PDF cukup membaca bagian-bagian itu paralel — server tidak lagi mengolah PDF utuh. Bagian disiapkan saat unggah, dan untuk PDF lama oleh fungsi `siapkanJuklak()` / pemicu otomatis. Tab pemuat kini menampilkan **bilah bergerak + hitungan detik** (*Menyiapkan …*), lalu persen per bagian. PDF yang belum disiapkan tetap terbuka dengan cara lama. |
+| 2 | **Responsif di semua menu** | **Login → Dashboard 1 panggilan** (data awal ikut di jawaban kode authenticator; sebelumnya 2 panggilan berurutan). **Performance dimuat terpisah & paralel**, sehingga daftar Juklak, Log, Pipeline, dll. tidak ikut menunggu perhitungan Performance. **Analisa disiapkan saat perangkat senggang** → buka pertama tanpa menunggu server. Di server: riwayat Performance **tidak lagi dihitung saat menu dibuka** dan **tidak lagi memegang kunci (lock) selama menghitung** (dulu bisa ±60 detik, membuat simpan Pipeline / unggah / isian pengguna lain ikut antre). |
+| 3 | **Menu Performance baru — Movement SME & SBP** | Lihat tabel di bawah. Kartu angka, Contribution Skyline, dan saklar *Pipeline otomatis* v1.16 **dihapus**; tombol **Riwayat bulan lalu** (Super Admin) **tetap**. |
+
+**Menu Performance (v1.17) — mengikuti Excel *Movement SME* & *Movement SBP***
+
+| Bagian | Isi |
+|---|---|
+| **Sub-page** | **SME · RM** dan **SBP · PRM / ARM** (tab di atas). Pindah tab tanpa memuat ulang. |
+| **Grafik garis** | Pergerakan Baki Debet **Januari–Desember tahun berjalan**: posisi **akhir tiap bulan**, bulan berjalan = posisi **terkini** (titik pink). Pimpinan melihat **total segmen**; RM / PRM / ARM melihat **miliknya sendiri**. Kursor / ketuk titik → nilai & naik/turun dibanding bulan sebelumnya. |
+| **Kolom Baki Debet** | `Jan 26`, `Feb 26`, … `Sept 26`, `Oct 26`, `Nov 26` = posisi **akhir bulan** (Tgl_Data terakhir bulan itu, dari sheet `Riwayat_RM`), lalu kolom terkini, mis. **`02 Dec 26`**, langsung dari database. Di bawah tiap angka: **▲ / ▼ selisih dengan bulan sebelumnya** (contoh: Jan 21 M → Feb 23 M = ▲ 2,0 M). Kolom terkini dibanding akhir bulan lalu. |
+| **Pilih bulan** | Chip bulan di atas tabel (klik untuk tampil/sembunyi) + **3 terakhir** / **Semua** / **Ciutkan**. Bawaan: **3 bulan terakhir + terkini**. |
+| **SME (RM)** | Pipeline, **Angsuran**, Penurunan, Pencairan Eksisting, Optimalisasi = **isian manual**. **Proyeksi BD** = BD akhir bulan lalu + Pipeline − Angsuran − Penurunan + Pencairan Eksisting − Optimalisasi. |
+| **SBP (PRM / ARM)** | Pipeline = **isian manual**; **Angsuran = otomatis** (jumlah kolom `Angsuran` debitur aktif di database, apa adanya). **Proyeksi BD** = BD akhir bulan lalu + Pipeline − Angsuran. |
+| **Proyeksi Vs Baki Debet** | Proyeksi BD − BD akhir bulan lalu (hijau naik / merah turun). |
+| **Dasar proyeksi** | **Posisi akhir bulan lalu** (mis. data terkini 2 Des → dasar **30 Nov**). Bila posisi akhir bulan lalu belum ada di riwayat, sementara dipakai BD terkini dan tampil peringatan. |
+| **Siapa melihat** | **RM** & **PRM / ARM** → hanya barisnya sendiri (tanpa baris Total). **Business Banking Manager, SME Credit Risk, Branch Manager** & **Super Admin** → semua RM & PRM / ARM, dengan baris **Total**. |
+| **Siapa mengisi** | Ikon ✏️ atau ketuk angka pada baris → jendela isian (ketik **Rupiah penuh**, pratinjau Proyeksi langsung). Boleh: pemilik NPP, atasannya (bawahan yang diatur di Pengguna), Super Admin. Isian berlaku untuk **periode bulan data terkini** (mis. Dec 26). Tercatat di Audit_Log (`UBAH_PERFORMANCE`). |
+| **Daftar nama** | Semua RM / PRM / ARM di database & riwayat tampil — termasuk yang Baki Debetnya **0** dan NPP **tanpa nama** (ditampilkan NPP-nya). |
+| **Format** | `Rp. 48,3 M` / `Rp. 750,0 Jt` — sama dengan Daftar Debitur. |
+
+**Struktur database baru (semua dibuat otomatis — tidak perlu mengubah apa pun manual)**
+
+| Lokasi | Tambahan | Keterangan |
+|---|---|---|
+| Sheet **`Juklak`** | Kolom baru **`Bagian`** (ujung kanan, kolom H) | Isi otomatis: `File_ID\|id1,id2,…` (ID berkas bagian siap saji). Kolom lama tidak bergeser. **Jangan diubah manual.** |
+| Sheet **`Performance`** | Kolom baru **`Angsuran`** (ujung kanan, kolom J) | Angsuran SME (isian manual). Sheet & kolom dibuat otomatis saat isian pertama disimpan. |
+| Google Drive | 📂 FinSight → 📂 Juklak → 📂 **`_bagian (salinan cepat — dikelola otomatis)`** | Berkas teks bagian siap saji, **privat** (tidak dibagikan). Ikut ke Sampah saat PDF diganti / dihapus. |
+| Properti skrip | **`FOLDER_JUKLAK_BAG`** | ID folder `_bagian` (dibuat otomatis, bukan rahasia). |
+
+Izin Google tidak bertambah.
+
+**Hasil ukur (mode demo, latensi buatan 1 detik per panggilan server seperti GAS)**
+
+| Momen | v1.16.0 | v1.17.0 |
+|---|---|---|
+| Kode authenticator → Dashboard tampil | 2.333 ms, 2 panggilan berurutan | **1.310 ms, 1 panggilan** |
+| Buka Analisa pertama kali | 1.232 ms, 1 panggilan | **165 ms, 0 panggilan** (disiapkan saat senggang) |
+| Buka Performance setelah aplikasi terbuka | 0 panggilan, tetapi ikut batch yang sama dengan daftar ringan | **50 ms, 0 panggilan** (dimuat paralel, terpisah) |
+| Pindah ke 27 menu & sub-halaman (setelah termuat) | 39–84 ms | 47–96 ms, 0 panggilan menunggu |
+| F5 di Daftar Debitur | 351 ms | 274 ms, 0 panggilan menunggu |
+| Simpan isian Performance → tabel terbarui | 1 panggilan | 1 panggilan |
+| Server: tiap bagian PDF Juklak | membaca + mengolah **PDF utuh** | membaca **1 berkas teks ±1 MB** saja |
+
+> Waktu buka PDF Juklak di server produksi bergantung pada Google Drive & jaringan, sehingga tidak bisa diukur di mode demo. Bila suatu PDF butuh > 4 detik, browser mencatat `[Juklak] <nama>: n bagian siap saji, x MB, y dtk` di Console (F12) — kirimkan baris itu bila masih terasa lambat.
+
+**A. Backend (Apps Script)** — berkas berubah: `Kode`, `Data`, `Juklak`, `Performa` (berkas lain **tidak berubah**, tidak ada berkas baru).
+
+1. Di PowerShell:
+   ```powershell
+   cd "…\finsight-backend\gas"
+   clasp.cmd push
+   ```
+   (Atau manual: ganti **seluruh isi** `Kode`, `Data`, `Juklak`, `Performa` → Simpan.)
+2. **Deploy → Kelola deployment → ✏️ Edit → Versi: Versi baru → Deploy.** URL `/exec` tetap sama. Tidak perlu menjalankan `setupAppEnvironment`.
+3. **(Wajib, sekali)** Di editor Apps Script pilih fungsi **`siapkanJuklak`** → **Jalankan** → lihat log *Juklak siap saji: … PDF disiapkan*. Bila tertulis *… tersisa (jalankan lagi)*, jalankan sekali lagi. Tanpa langkah ini PDF lama tetap disiapkan otomatis oleh pemicu warmup (±5 menit sekali, sedikit demi sedikit) dan sementara dibuka dengan cara lama.
+
+**B. Frontend (Vercel / GitHub Pages)** — berkas berubah: `index.html`, `sw.js`, `css/style.css`, `js/app.js`, `js/auth.js`, `js/juklak.js`, `js/performa.js`, `js/demo.js`, `PANDUAN-INSTALASI.md`.
+
+1. Di PowerShell (folder repository frontend):
+   ```powershell
+   git add index.html sw.js css/style.css js/app.js js/auth.js js/juklak.js js/performa.js js/demo.js PANDUAN-INSTALASI.md
+   git commit -m "FinSight v1.17.0 - Juklak siap saji, responsif, Performance Movement SME/SBP"
+   git push
+   ```
+2. Tunggu Vercel **Ready** → buka **https://finsightbbjba.vercel.app/sw.js** harus tertulis `finsight-v1.17.0` → buka aplikasi → **Ctrl+Shift+R** → footer **v1.17.0**.
+
+> **Urutan wajib: backend dulu, baru frontend.** Bila frontend tayang lebih dulu, menu Performance menampilkan pesan *server belum v1.17.0*; Juklak & login tetap berjalan dengan cara lama.
+
+**C. Cloudflare Worker** — **tidak berubah**.
+
+**D. Setelah upgrade (Super Admin)**
+
+| # | Tugas | Di mana |
+|---|---|---|
+| 1 | Jalankan `siapkanJuklak` sekali | Editor Apps Script (langkah A.3) |
+| 2 | Lengkapi kolom **Jan 26 … Sep 26** (riwayat saat ini baru berisi Okt, Nov, Des) | Performance → **Riwayat bulan lalu** → link base data akhir bulan lama → **Pindai** → **Simpan riwayat** (ulangi per file / bulan) |
+| 3 | Cek dari akun RM, PRM / ARM, dan BBM | Menu **Performance**: RM hanya barisnya di tab SME; PRM / ARM hanya barisnya di tab SBP; BBM melihat semua + Total |
+| 4 | Cek Juklak | Keluar → masuk lagi → Juklak → buka PDF terbesar → tab menampilkan *Menyiapkan…* bergerak → PDF terbuka |
+
+> **Catatan v1.17**
+> - **Saklar *Pipeline otomatis*** (v1.16) tidak dipakai lagi: Pipeline selalu diisi manual. Nilai `PERFORMA_PIPELINE_OTO` di sheet Pengaturan dibiarkan (tidak berpengaruh).
+> - Isian v1.16 yang sudah tersimpan (Pipeline, Penurunan, Pencairan Eksisting, Optimalisasi) tetap terbaca untuk bulan yang sama.
+> - **Folder `_bagian` jangan dihapus.** Bila terlanjur terhapus, PDF tetap bisa dibuka (cara lama). Untuk menyiapkan ulang: kosongkan kolom **`Bagian`** di sheet Juklak → jalankan `siapkanJuklak`.
+> - Angka **Angsuran SBP** memakai kolom `Angsuran` database **apa adanya** (pokok + bunga), sama dengan v1.16.
+> - Uji coba "menandai menu dulu baru menggambar halaman" tidak dipasang: diukur di CPU 4× lebih lambat, tidak ada perbaikan nyata (halaman justru tampil ±15 ms lebih lambat).
+> - **Uji otomatis backend** (repository backend): `node test/v117.test.js` → **69 lulus**; `node test/v116.test.js` → **67 lulus**; `node test/v115.test.js` → **37 lulus**; `node test/v114.test.js` → **47 lulus**; `node test/v113.test.js` → **48 lulus**; `node test/tahap-a.test.js` → **146 lulus**.
+
+<details>
+<summary><b>Riwayat: upgrade v1.16.0 (dari v1.15.0 / v1.14.0) — menu Performance per RM / PRM-ARM</b></summary>
 
 Data debitur, sheet & kolom lama, akun, kata sandi, authenticator, token Fonnte, logo, URL `/exec`, **Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` tidak berubah.** Pengguna **tidak** perlu login ulang. Fitur lain di luar daftar di bawah tidak diubah.
 
@@ -85,6 +184,8 @@ Tidak ada kolom baru di sheet lama. Izin Google tidak bertambah.
 > - **Skyline** dihitung dari debitur yang **masih ada di base data terbaru**; kredit yang sudah lunas & tidak ada lagi di base data tidak ikut.
 > - Menu **Performance** selalu terbuka untuk semua peran (seperti Juklak) — isinya otomatis sesuai hak lihat, sehingga tidak muncul di daftar centang *Peran & Hak Akses Menu*.
 > - **Uji otomatis backend** (repository backend): `node test/v116.test.js` → **65 lulus**; `node test/v115.test.js` → **37 lulus**; `node test/v114.test.js` → **47 lulus**; `node test/v113.test.js` → **48 lulus**; `node test/tahap-a.test.js` → **146 lulus**.
+
+</details>
 
 <details>
 <summary><b>Riwayat: upgrade v1.15.0 (dari v1.14.0) — Juklak tanpa jeda, PDF paralel, RM tanpa KUR PMI</b></summary>
@@ -1553,21 +1654,26 @@ Menu **Juklak** menyimpan petunjuk pelaksanaan kredit dalam bentuk **PDF** di 2 
 - **Batas:** PDF saja, maks. 6 MB per berkas, maks. 200 berkas per folder.
 - Lukisan pada folder dibuat langsung di perangkat (tanpa gambar dari internet) sehingga tetap ringan dan aman terhadap CSP.
 - **Kecepatan (v1.15):** daftar Juklak ikut dimuat saat aplikasi dibuka; PDF diambil paralel per bagian, mulai diambil saat kursor/jari menyentuh berkas, dan disimpan selama sesi (dihapus saat keluar). HP tanpa penampil PDF bawaan langsung mengunduh PDF.
+- **Bagian siap saji (v1.17):** tiap PDF > ±770 KB disalin sekali menjadi beberapa berkas teks ±1 MB di 📂 Juklak → 📂 `_bagian` (privat), dicatat di kolom `Bagian` sheet Juklak. Membuka PDF cukup membaca bagian-bagian itu paralel (server tidak mengolah PDF utuh). Disiapkan saat unggah; PDF lama oleh `siapkanJuklak()` / pemicu warmup.
 
 ---
 
-## 6f. Performance (v1.16)
+## 6f. Performance (v1.17 — Movement SME & SBP)
 
-Menu **Performance** menampilkan pergerakan Baki Debet & proyeksi per **RM** (SME) dan **PRM / ARM** (SBP).
+Menu **Performance** menampilkan *Movement* Baki Debet per **RM** (tab **SME**) dan **PRM / ARM** (tab **SBP**), mengikuti format Excel *Movement SME / Movement SBP*.
 
-| Siapa | Melihat | Mengubah isian |
+| Siapa | Melihat | Mengisi kolom manual |
 |---|---|---|
-| RM, PRM / ARM | Miliknya sendiri | Miliknya sendiri |
-| BBM, Branch Manager, SME Credit Risk (atasan) | Dirinya & bawahannya | Bawahannya |
-| Super Admin | Semua | Semua + saklar Pipeline otomatis + Riwayat bulan lalu |
+| RM, PRM / ARM | Barisnya sendiri | Barisnya sendiri |
+| Business Banking Manager, SME Credit Risk, Branch Manager | Semua RM & PRM / ARM + baris Total | Bawahannya (sesuai pengaturan atasan di menu Pengguna) |
+| Super Admin | Semua + baris Total | Semua + **Riwayat bulan lalu** |
 
-- **Proyeksi BD** = Baki Debet + Pipeline − Angsuran − Penurunan + Pencairan Eksisting − Optimalisasi. **Proyeksi BD vs Baki Debet** = Proyeksi BD − Baki Debet.
-- **Riwayat bulanan** tersimpan di sheet `Riwayat_RM` (otomatis dari base data, atau dari base data lama lewat *Riwayat bulan lalu*); **isian** di sheet `Performance` (per bulan, per NPP).
+- **Kolom Baki Debet:** `Jan 26` … `Nov 26` = posisi akhir bulan; kolom terkini (mis. `02 Dec 26`) langsung dari database; ▲ / ▼ = selisih dengan bulan sebelumnya. Bulan yang tampil dipilih lewat chip (bawaan 3 bulan terakhir + terkini).
+- **SME:** Proyeksi BD = BD akhir bulan lalu + Pipeline − Angsuran − Penurunan + Pencairan Eksisting − Optimalisasi (semua isian manual).
+- **SBP:** Proyeksi BD = BD akhir bulan lalu + Pipeline − Angsuran (Pipeline manual, Angsuran otomatis dari database).
+- **Proyeksi Vs Baki Debet** = Proyeksi BD − BD akhir bulan lalu.
+- **Grafik:** garis Baki Debet Januari–Desember tahun berjalan (pimpinan: total segmen; RM / PRM / ARM: miliknya).
+- **Riwayat bulanan** tersimpan di sheet `Riwayat_RM` (otomatis dari base data oleh pemicu warmup, atau dari base data lama lewat *Riwayat bulan lalu*); **isian** di sheet `Performance` (per bulan, per NPP; kolom `Angsuran` untuk Angsuran SME).
 - Perubahan manual langsung di kedua sheet itu terbaca otomatis (tidak memuat ulang data debitur).
 
 ---

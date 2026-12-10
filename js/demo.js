@@ -338,6 +338,55 @@ window.DemoAPI = (() => {
       isian: isi ? Object.assign({}, isi, { oleh: String(isi.oleh || '').replace(/^\d+\s+/, '') }) : null, bolehUbah: perfUbah(u, k), bulan,
       skyline: Object.keys(sky).sort().map((t) => [t, sky[t][0], Math.round(sky[t][1])]) }));
   }
+  // ---------- v1.17: Movement SME / SBP (sama dengan server performa.movement; data FIKTIF) ----------
+  const perfCakMv = (u) => { if (u.peran === 'Admin') return { semua: true }; if (aturPeran(u.peran).d || peranDef(u.peran).d) return { semua: true }; return perfCak(u); };
+  const perfGeser = (p, n) => { const t = new Date(Number(p.slice(0, 4)), Number(p.slice(5, 7)) - 1 + n, 1, 12); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0'); };
+  function perfMovement(u) {
+    const cak = perfCakMv(u), D = ds(), tgl = D.tgl || HARI, kini = agregatRm(D.rows);
+    const per = tgl.slice(0, 7), th = tgl.slice(0, 4), dasarP = perfGeser(per, -1);
+    const kolom = [];
+    if (dasarP.slice(0, 4) !== th) kolom.push(dasarP);
+    for (let m = 1; m < Number(per.slice(5, 7)); m++) kolom.push(th + '-' + String(m).padStart(2, '0'));
+    const R = {}, tP = {};
+    kolom.concat([dasarP]).forEach((p) => { if (R[p]) return; const t = akhirBulan(p); R[p] = riwayatDemo[p] || (riwayatDemo[p] = agregatRm(barisTgl(t, rows))); tP[p] = t; });
+    const lihat = (k) => cak.semua || cak.kunci.includes(k);
+    const kunci = new Set(Object.keys(kini));
+    Object.keys(R).forEach((p) => Object.keys(R[p]).forEach((k) => kunci.add(k)));
+    const seg = { SME: { rows: [] }, SBP: { rows: [] } };
+    kunci.forEach((k) => {
+      if (!lihat(k)) return;
+      const x = kini[k] || null; let inf = null;
+      Object.keys(R).sort().forEach((p) => { if (R[p][k]) inf = R[p][k]; });
+      const sg = ((x && x.seg) || (inf && inf.seg) || '') === 'SBP' ? 'SBP' : 'SME';
+      const np = /^\d{5}$/.test(k) ? k : '';
+      const nama = String((x && x.nama) || (inf && inf.nama) || np || k.replace(/^N:/, '')).trim() || np;
+      const isi = perfIsian[per + '|' + k] || null, g = (f) => (isi ? Number(isi[f]) || 0 : 0);
+      const r = { k, np, nama, bd: kolom.map((p) => (R[p][k] ? R[p][k].bd : null)), kini: x ? x.bd : 0, n: x ? x.n : 0, dasar: R[dasarP][k] ? R[dasarP][k].bd : 0,
+        pipe: g('pipe'), turun: g('turun'), cair: g('cair'), opt: g('opt'), ubah: !!np && perfUbah(u, k), t: isi ? isi.t : '', oleh: isi ? String(isi.oleh || '') : '' };
+      if (sg === 'SBP') { r.an = x ? x.an : 0; r.anOto = true; r.proy = r.dasar + r.pipe - r.an; }
+      else { r.an = g('an'); r.anOto = false; r.proy = r.dasar + r.pipe - r.an - r.turun + r.cair - r.opt; }
+      r.sel = r.proy - r.dasar;
+      seg[sg].rows.push(r);
+    });
+    ['SME', 'SBP'].forEach((s2) => {
+      const L = seg[s2].rows.sort((a, b) => a.nama.localeCompare(b.nama));
+      const tot = { bd: kolom.map((p, i) => L.reduce((t, r) => t + (r.bd[i] || 0), 0)) };
+      ['kini', 'n', 'dasar', 'pipe', 'an', 'turun', 'cair', 'opt', 'proy', 'sel'].forEach((f) => { tot[f] = L.reduce((t, r) => t + (Number(r[f]) || 0), 0); });
+      seg[s2].total = tot;
+      const gr = [];
+      for (let m = 1; m <= 12; m++) {
+        const p = th + '-' + String(m).padStart(2, '0');
+        if (p === per) gr.push(L.length ? tot.kini : null);
+        else if (p > per || !R[p]) gr.push(null);
+        else gr.push(L.reduce((t, r) => t + ((R[p][r.k] || {}).bd || 0), 0));
+      }
+      seg[s2].grafik = gr;
+    });
+    let tampil = ['SME', 'SBP'].filter((s2) => cak.semua || seg[s2].rows.length);
+    if (!tampil.length) { const d0 = peranDef(u.peran).s || aturPeran(u.peran).s; tampil = d0 ? [d0] : ['SME', 'SBP']; }
+    return ok({ tgl, per, tahun: th, dasar: { p: dasarP, t: tP[dasarP] || '', kini: false }, kolom: kolom.map((p) => ({ p, t: tP[p] || '' })), seg, tampil,
+      semua: !!cak.semua, admin: u.peran === 'Admin', menghitung: false });
+  }
   // v1.7: kebijakan sandi demo (riwayat & penguncian bertingkat) — sama dengan server
   const SANDI_HARI = 30;
   const sisaHari = (c) => (c && c.pa ? Math.max(0, SANDI_HARI - Math.floor((Date.now() - c.pa) / 864e5)) : null);
@@ -487,7 +536,9 @@ window.DemoAPI = (() => {
     const b64 = pdfContoh(judul, ['1. Ketentuan umum', '2. Persyaratan debitur', '3. Alur pengajuan & persetujuan', '4. Pemantauan & penagihan']);
     return { id: 'JKL-' + ('0000' + (++jkSeq)).slice(-4), seg, nama: judul + '.pdf', ukuran: Math.round(b64.length * 0.75), diunggah: Date.now() - hari * 864e5, oleh: '10001 Dewi Kartika', b64 };
   });
-  const juklakDaftar = () => juklak.slice().sort((a, b) => a.diunggah - b.diunggah).map((f) => ({ id: f.id, seg: f.seg, nama: f.nama, ukuran: f.ukuran, diunggah: f.diunggah, oleh: f.oleh }));
+  const JK_BAG_CHAR = 1048576, JK_BAG_BYTE = 786432;                       // v1.17: bagian siap saji (sama dengan server)
+  const jkBag = (f) => (f.b64.length > JK_BAG_CHAR ? Math.ceil(f.b64.length / JK_BAG_CHAR) : 0);
+  const juklakDaftar = () => juklak.slice().sort((a, b) => a.diunggah - b.diunggah).map((f) => ({ id: f.id, seg: f.seg, nama: f.nama, ukuran: f.ukuran, diunggah: f.diunggah, oleh: f.oleh, bag: jkBag(f) }));
   // Hak akses rute = sama dengan server: '*' semua peran, 'A' Super Admin saja, ['menu',…] butuh salah satu menu
   const ROLES = {
     'blast.kirim': ['blast'], 'blast.proses': ['blast'], 'blast.batal': ['blast'], 'template.list': ['blast', 'template'], 'template.simpan': ['template'], 'wa.tes': 'A',
@@ -1020,14 +1071,15 @@ window.DemoAPI = (() => {
         pipe.splice(i, 1); return ok({ id: d.id }, 'Pipeline dihapus.');
       }
       // ----- v1.14 Juklak (sama dengan server: PDF saja, maks 6 MB, nama sama → DUPLIKAT kecuali ganti)
-      case 'juklak.list': return ok({ files: juklakDaftar(), folder: ['SME', 'SBP'], bolehUbah: u.peran === 'Admin', maks: JK_MAKS });
+      case 'juklak.list': return ok({ files: juklakDaftar(), folder: ['SME', 'SBP'], bolehUbah: u.peran === 'Admin', maks: JK_MAKS, bagByte: JK_BAG_BYTE });
       case 'juklak.ambil': {
         const f = juklak.find((x) => x.id === d.id);
         if (!f) return fail('Berkas Juklak tidak ditemukan (mungkin sudah dihapus). Muat ulang halaman.', 'NOT_FOUND');
         const dari = Math.floor(Number(d.dari) || 0), bag = Math.floor(Number(d.bag));            // v1.15: per bagian (sama dengan server)
         if (dari > 1 && dari <= 8 && bag >= 0 && bag < dari) {
+          if (jkBag(f) === dari) return ok({ id: f.id, nama: f.nama, ukuran: f.ukuran, bag, dari, a: bag * JK_BAG_BYTE, siap: true, base64: f.b64.substr(bag * JK_BAG_CHAR, JK_BAG_CHAR) });   // v1.17
           const bin = atob(f.b64), uk = Math.ceil(bin.length / dari), a = Math.min(bin.length, bag * uk);
-          return ok({ id: f.id, nama: f.nama, ukuran: bin.length, bag, dari, base64: btoa(bin.slice(a, Math.min(bin.length, a + uk))) });
+          return ok({ id: f.id, nama: f.nama, ukuran: bin.length, bag, dari, a, base64: btoa(bin.slice(a, Math.min(bin.length, a + uk))) });
         }
         return ok({ id: f.id, nama: f.nama, ukuran: f.ukuran, base64: f.b64 });
       }
@@ -1057,21 +1109,23 @@ window.DemoAPI = (() => {
       }
       // ----- v1.16 Performance
       case 'performa.data': return perfData(u, d);
+      case 'performa.movement': return perfMovement(u);                                       // v1.17
       case 'performa.simpan': {
         const k = String(d.k || ''), per = String(d.periode || '');
         if (!/^\d{4}-\d{2}$/.test(per)) return fail('Periode tidak valid.', 'VALIDATION');
         if (!/^\d{5}$/.test(k)) return fail('Isian hanya untuk RM / PRM / ARM yang memiliki NPP.', 'VALIDATION');
         const c = perfCak(u);
         if (!(c.semua || c.kunci.includes(k)) || !perfUbah(u, k)) return fail('Anda tidak boleh mengubah isian Performance NPP ini.', 'FORBIDDEN');
-        const lama = perfIsian[per + '|' + k] || { pipe: 0, turun: 0, cair: 0, opt: 0 }, baru = Object.assign({}, lama), salah = [];
-        ['pipe', 'turun', 'cair', 'opt'].forEach((f) => {
-          if ((f === 'pipe' && setting.PERFORMA_PIPELINE_OTO === 'Ya') || d[f] === undefined) return;
+        const lama = perfIsian[per + '|' + k] || { pipe: 0, turun: 0, cair: 0, opt: 0, an: 0 }, baru = Object.assign({}, lama), salah = [];
+        const sbpK = ((agregatRm(ds().rows)[k] || {}).seg || '') === 'SBP';
+        ['pipe', 'turun', 'cair', 'opt', 'an'].forEach((f) => {
+          if ((f === 'pipe' && !d.v17 && setting.PERFORMA_PIPELINE_OTO === 'Ya') || (f === 'an' && sbpK) || d[f] === undefined) return;   // v1.17: pipeline selalu manual; Angsuran SBP otomatis
           const v = d[f] === '' || d[f] === null ? 0 : Number(d[f]);
           if (!isFinite(v) || v < 0 || v > 1e15) salah.push(f); else baru[f] = Math.round(v);
         });
         if (salah.length) return fail('Nilai tidak valid (angka ≥ 0).', 'VALIDATION');
         perfIsian[per + '|' + k] = Object.assign(baru, { t: Date.now(), oleh: u.npp + ' ' + u.nama });
-        const r = perfData(u, { k, periode: per, tahun: d.tahun }); r.message = 'Isian Performance ' + per + ' disimpan.'; return r;
+        const r = d.v17 ? perfMovement(u) : perfData(u, { k, periode: per, tahun: d.tahun }); r.message = 'Isian Performance ' + per + ' disimpan.'; return r;
       }
       case 'performa.setel': {
         setting.PERFORMA_PIPELINE_OTO = d.pipeOto ? 'Ya' : 'Tidak';
@@ -1123,7 +1177,16 @@ window.DemoAPI = (() => {
   }
 
   return {
-    async handle(body) { await new Promise((r) => setTimeout(r, 60 + Math.random() * 120)); return proses(JSON.parse(JSON.stringify(body))); },
+    async handle(body) {
+      await new Promise((r) => setTimeout(r, 60 + Math.random() * 120));
+      const b = JSON.parse(JSON.stringify(body)), r = await proses(b);
+      // v1.17: login selesai + boot dalam 1 respons (sama dengan server)
+      if (/^auth\./.test(b.action || '') && b.data && b.data.sesudahBoot === true && r && r.success && r.data && r.data.langkah === 'SELESAI' && r.data.token) {
+        const bt = await proses({ action: 'boot', data: { ver: '' }, token: r.data.token });
+        if (bt && bt.success) r.data.boot = bt.data;
+      }
+      return r;
+    },
     async kodeDemo(npp, setup) { const c = cred()[npp]; const s = c && (setup ? c.tp : c.t); return s ? totp(s, Math.floor(Date.now() / 30000)) : '—'; }
   };
 })();

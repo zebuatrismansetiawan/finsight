@@ -1,40 +1,52 @@
 /* ==========================================================================
-   FinSight — performa.js : v1.16 menu Performance per RM (SME) & PRM / ARM (SBP)
-   - Kartu: Baki Debet (Tgl_Data terbaru), Pipeline, Angsuran, Penurunan, Pencairan Eksisting,
-     Optimalisasi, Proyeksi BD (BD + Pipeline − Angsuran − Penurunan + Pencairan Eksisting − Optimalisasi)
-     dan Proyeksi BD vs BD.
-   - Grafik garis Jan–Des: Baki Debet akhir bulan + garis acuan posisi terbaru (versi vanilla SVG dari
-     komponen "line-charts-1"; tanpa React / recharts).
-   - Contribution Skyline: pencairan per hari (Tgl_Booking × Maks Kredit) sebagai kota isometrik
-     (versi vanilla SVG + CSS dari komponen "contribution-skyline"; tanpa framer-motion).
-   - Hak lihat & ubah ditentukan server (RM / PRM / ARM: miliknya sendiri; atasan: bawahannya; Super Admin: semua).
-   - Data ikut dimuat di belakang layar saat aplikasi dibuka, disimpan di memori (SWR 60 dtk).
+   FinSight — performa.js : v1.17 menu Performance — Movement SME (RM) & SBP (PRM / ARM)
+   Mengikuti Excel "Movement SME" & "Movement SBP":
+   - Sub-page SME & SBP. Grafik garis Baki Debet Januari–Desember tahun berjalan
+     (pimpinan: total segmen; RM / PRM / ARM: miliknya sendiri).
+   - Tabel Movement: Baki Debet posisi akhir bulan (Jan 26 … Nov 26) + kolom terkini (mis. 02 Dec 26)
+     langsung dari database, kenaikan / penurunan (▲ / ▼) dibanding bulan sebelumnya. Bulan yang tampil
+     bisa dipilih / diciutkan (bawaan: 3 bulan terakhir + terkini).
+   - SME : Proyeksi BD = BD akhir bulan lalu + Pipeline − Angsuran − Penurunan + Pencairan Eksisting − Optimalisasi
+     SBP : Proyeksi BD = BD akhir bulan lalu + Pipeline − Angsuran (Angsuran otomatis dari database)
+     Proyeksi vs Baki Debet = Proyeksi BD − BD akhir bulan lalu.
+   - Isian manual lewat jendela "Isi" per baris (Rupiah penuh). Hak lihat & ubah ditentukan server.
+   - Data dimuat di belakang layar saat aplikasi dibuka (1 panggilan, paralel), disimpan per sesi.
    ========================================================================== */
 'use strict';
 
-const PERF = { c: new Map(), jalan: new Map(), k: '', tahun: '', per: '', galat: '', lama: false, sibuk: false, isi: null, skPilih: '' };
+const PERF = { d: null, t: 0, jalan: null, galat: '', lama: false, seg: '', bulan: null };
 const PERF_SEGAR = 60000;
+const PERF_BLN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec'];
+/** 'yyyy-MM' → "Jan 26" */
+const perfLbl = (p) => { const m = Number(String(p).slice(5, 7)); return m ? PERF_BLN[m - 1] + ' ' + String(p).slice(2, 4) : String(p); };
+/** 'yyyy-MM-dd' → "02 Dec 26" */
+const perfTgl = (t) => { const m = String(t || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + ' ' + PERF_BLN[Number(m[2]) - 1] + ' ' + m[1].slice(2) : '—'; };
+/** Nominal ringkas tanpa awalan (untuk ▲ / ▼ & sumbu grafik): "2,1 M" */
+const perfS = (n) => U.rpS(n).replace('Rp. ', '');
 
 const PerfData = {
-  kunci(p) { return JSON.stringify([p.k || '', p.tahun || '', p.periode || '']); },
-  param() { return { k: PERF.k, tahun: PERF.tahun, periode: PERF.per }; },
-  ambil(p) { return PERF.c.get(this.kunci(p || this.param())) || null; },
-  simpan(p, d) {
-    const v = { d, t: Date.now() };
-    PERF.c.set(this.kunci(p), v);
-    PERF.c.set(this.kunci({ k: d.k, tahun: d.tahun, periode: d.periode }), v);
-    while (PERF.c.size > 40) PERF.c.delete(PERF.c.keys().next().value);
+  kunci() { const me = (typeof Api !== 'undefined' && Api.sesi && Api.sesi.me) || {}; return 'fs_cache_pmv_' + (Api.DEMO ? 'demo_' : '') + (me.npp || 'x'); },
+  /** F5: tampil seketika dari sesi (ditandai basi → disegarkan di latar). Awalan fs_cache_ → terhapus saat keluar. */
+  pulihkan() {
+    if (PERF.d) return;
+    try { const c = JSON.parse(sessionStorage.getItem(this.kunci()) || 'null'); if (c && c.d && c.d.seg) { PERF.d = c.d; PERF.t = 0; } } catch (e) { /* abaikan */ }
   },
-  /** Muat dari server (permintaan kembar berbagi 1 proses). diam = latar: galat tidak ditampilkan. */
-  muat(p, diam) {
-    p = Object.assign({ k: '', tahun: '', periode: '' }, p || this.param());
-    const kk = this.kunci(p);
-    if (PERF.jalan.has(kk)) return PERF.jalan.get(kk);
-    const j = Api.call('performa.data', p).then((r) => { Pages.performance.terima(p, r, diam); return r; }).finally(() => PERF.jalan.delete(kk));
-    PERF.jalan.set(kk, j);
-    return j;
+  simpan() { try { if (PERF.d) sessionStorage.setItem(this.kunci(), JSON.stringify({ d: PERF.d })); } catch (e) { /* kuota penuh */ } },
+  perlu() { return Api.serverMin('1.17.0') && !PERF.jalan && (!PERF.d || Date.now() - PERF.t > PERF_SEGAR); },
+  sedang() { return !!PERF.jalan; },
+  /** Muat dari server (1 proses untuk permintaan kembar). diam = latar: galat tidak ditampilkan. */
+  muat(diam) {
+    if (PERF.jalan) return PERF.jalan;
+    if (!Api.serverMin('1.17.0')) {
+      PERF.lama = true;
+      if (App.halaman === 'performance') App.render({ tetap: true });
+      return Promise.resolve(null);
+    }
+    PERF.jalan = Api.call('performa.movement', {}).then((r) => { PERF.jalan = null; Pages.performance.terima(r, diam); return r; }, (e) => { PERF.jalan = null; throw e; });
+    return PERF.jalan;
   },
-  sedang(p) { return PERF.jalan.has(this.kunci(p || this.param())); }
+  /** Keluar / ganti pengguna. */
+  hapus() { Object.assign(PERF, { d: null, t: 0, jalan: null, galat: '', lama: false, seg: '', bulan: null }); }
 };
 
 /** Garis halus monoton (Fritsch–Carlson) untuk deret titik [[x, y], …]. */
@@ -56,125 +68,86 @@ function perfLangkah(max) {
   const raw = max / 4, p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p;
   return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10) * p;
 }
-const perfBulan = (p) => { const m = Number(String(p).slice(5, 7)); return m ? U.BULAN[m - 1] + ' ' + String(p).slice(0, 4) : p; };
 
 Pages.performance = {
   judul: 'Performance',
-  /** Data tampilan aktif. Setelah termuat, pilihan (orang / tahun / periode) dikunci ke hasil server agar kunci cache stabil. */
-  data() {
-    const e = PerfData.ambil();
-    if (e && (PERF.k !== e.d.k || PERF.tahun !== e.d.tahun || PERF.per !== e.d.periode)) { PERF.k = e.d.k; PERF.tahun = e.d.tahun; PERF.per = e.d.periode; }
-    return e ? e.d : null;
-  },
-  /** Hasil performa.data (dari menu ini, isian, atau batch latar saat aplikasi dibuka). */
-  terima(p, r, diam) {
+  /** Hasil performa.movement (menu ini, simpan isian, atau muat latar saat aplikasi dibuka). */
+  terima(r, diam) {
     if (r && r.success) {
-      PerfData.simpan(p, r.data);
-      PERF.galat = ''; PERF.lama = false;
-      const cocok = PerfData.kunci(p) === PerfData.kunci(PerfData.param()) || PerfData.kunci({ k: r.data.k, tahun: r.data.tahun, periode: r.data.periode }) === PerfData.kunci(PerfData.param());
-      if (App.halaman === 'performance' && cocok) { PERF.isi = null; App.render({ tetap: true }); }
+      const lama = PERF.d ? JSON.stringify(PERF.d) : '';
+      PERF.d = r.data; PERF.t = Date.now(); PERF.galat = ''; PERF.lama = false; PerfData.simpan();
+      if (App.halaman === 'performance' && lama !== JSON.stringify(r.data) && !document.querySelector('.modal-wrap')) App.render({ tetap: true });
       return;
     }
     if (diam) return;
-    PERF.galat = (r && r.message) || 'Gagal memuat Performance.'; PERF.lama = !!r && r.code === 'UNKNOWN';
+    PERF.t = Date.now();
+    if (!PERF.d) { PERF.galat = (r && r.message) || 'Gagal memuat Performance.'; PERF.lama = !!r && r.code === 'UNKNOWN'; }
+    else if (r && r.message) U.toast(r.message, 'err');
     if (App.halaman === 'performance') App.render({ tetap: true });
+  },
+  seg(D) {
+    const L = (D.tampil || []).filter((s) => D.seg && D.seg[s]);
+    if (!L.includes(PERF.seg)) PERF.seg = L[0] || 'SME';
+    return L;
+  },
+  /** Bulan yang ditampilkan. Bawaan: 3 bulan terakhir yang berisi data (+ kolom terkini selalu tampil). */
+  bulan(D) {
+    const semua = D.kolom.map((k) => k.p);
+    if (PERF.bulan) { const s = new Set([...PERF.bulan].filter((p) => semua.includes(p))); PERF.bulan = s; return s; }
+    const ada = D.kolom.filter((k) => k.t).map((k) => k.p);
+    PERF.bulan = new Set((ada.length ? ada : semua).slice(-3));
+    return PERF.bulan;
   },
   render() {
     const { esc, ic } = U;
-    const D = this.data();
-    let actions = '';
-    if (D) {
-      const th = D.tahunAda && D.tahunAda.length ? D.tahunAda : [D.tahun];
-      actions = `<label class="sel-wrap" title="Tahun grafik">${ic('calendar', 15)}<select class="sel plain" data-act="tahun" aria-label="Tahun grafik">${th.map((y) => `<option value="${esc(y)}" ${y === D.tahun ? 'selected' : ''}>${esc(y)}</option>`).join('')}</select></label>` +
-        (D.admin ? `<button class="btn btn-secondary" data-act="riwayat">${ic('history', 16)}<span class="hide-m">Riwayat bulan lalu</span></button>` : '');
-    }
-    let h = UI.head({ crumb: ['Portofolio Kredit', 'Performance'], title: 'Performance', sub: 'Pergerakan Baki Debet, pipeline & proyeksi per <b>RM</b> (SME) dan <b>PRM / ARM</b> (SBP).', actions });
+    PerfData.pulihkan();
+    const D = PERF.d;
+    const aksi = D && D.admin ? `<button class="btn btn-secondary" data-act="riwayat">${ic('history', 16)}<span class="hide-m">Riwayat bulan lalu</span></button>` : '';
+    let h = UI.head({ crumb: ['Portofolio Kredit', 'Performance'], title: 'Performance', sub: 'Movement Baki Debet per <b>RM</b> (SME) dan <b>PRM / ARM</b> (SBP): posisi akhir bulan, pipeline & proyeksi.', actions: aksi });
     if (!D) {
-      const msg = PERF.lama ? `<div class="alert alert-warn">${ic('alertc', 16)}<div>Server FinSight belum diperbarui ke <b>v1.16.0</b>, sehingga menu Performance belum dapat dipakai. Minta Super Admin menjalankan langkah backend di panduan instalasi.</div></div>`
+      const msg = PERF.lama ? `<div class="alert alert-warn">${ic('alertc', 16)}<div>Server FinSight belum diperbarui ke <b>v1.17.0</b>, sehingga tampilan Performance baru belum dapat dipakai. Minta Super Admin menjalankan langkah backend di panduan instalasi.</div></div>`
         : PERF.galat ? `<div class="alert alert-neg">${ic('alertc', 16)}<div>${esc(PERF.galat)} <button class="btn-link" data-act="muatUlang">Coba lagi</button></div></div>` : '<span class="spin"></span> Memuat Performance…';
       return h + `<div class="card pad">${msg}</div>`;
     }
-    if (!D.orang) {
-      return h + `<div class="card pad pf-kosong">${ic('users', 26)}<b>Belum ada data Performance</b><span class="muted">NPP Anda belum tercatat sebagai RM / PRM / ARM di kolom <b>NPP_RM</b> base data. Hubungi Super Admin bila seharusnya ada.</span></div>`;
+    const segs = this.seg(D), S = D.seg[PERF.seg], sbp = PERF.seg === 'SBP';
+    h += '<div class="pv">';
+    if (segs.length > 1) {
+      h += `<nav class="subnav pv-tab" aria-label="Pilih segmen">${segs.map((s) => `<a href="#" data-act="seg" data-seg="${s}" class="${s === PERF.seg ? 'on' : ''}">${ic(s === 'SBP' ? 'store' : 'building', 16)}<span>${s === 'SBP' ? 'SBP · PRM / ARM' : 'SME · RM'}</span><em>${U.num(D.seg[s].rows.length)}</em></a>`).join('')}</nav>`;
     }
-    const sibuk = PerfData.sedang() || PERF.sibuk;
-    h += `<div class="pf${sibuk ? ' memuat' : ''}">`;
-    h += this.orang(D);
-    if (D.menghitung) h += `<div class="alert alert-info pf-note">${ic('info', 16)}<div>Riwayat Baki Debet bulan-bulan sebelumnya sedang dihitung otomatis dari base data (±5 menit). Grafik akan lengkap setelah halaman dimuat ulang nanti.</div></div>`;
-    h += this.kartu(D);
-    h += `<section class="grid pf-g">${this.isian(D)}${this.grafikKartu(D)}</section>`;
-    h += this.skylineKartu(D);
-    h += '</div>';
-    return h;
-  },
-  orang(D) {
-    const { esc, ic } = U;
-    const o = D.orang;
-    const grup = (s) => D.daftar.filter((x) => (s ? x.seg === s : x.seg !== 'SME' && x.seg !== 'SBP'));
-    const opsi = [['SME', 'RM (SME)'], ['SBP', 'PRM / ARM (SBP)'], ['', 'Lainnya']].map(([s, l]) => { const L = grup(s); return L.length ? `<optgroup label="${l}">${L.map((x) => `<option value="${esc(x.k)}" ${x.k === D.k ? 'selected' : ''}>${esc(x.nama)}${x.np ? ' • ' + esc(x.np) : ''}</option>`).join('')}</optgroup>` : ''; }).join('');
-    const pilih = D.daftar.length > 1 ? `<label class="fld pf-pilih"><span>Lihat performance</span><select class="sel" data-act="orang" aria-label="Pilih RM / PRM / ARM">${opsi}</select></label>` : '';
-    return `<section class="card pf-org"><div class="pf-org-l"><span class="avatar lg" style="--c:${o.seg === 'SBP' ? '#7C3AED' : '#DB2777'}">${esc(U.inisial(o.nama))}</span>
-      <div><b>${esc(o.nama)}</b><small class="muted">${o.np ? 'NPP ' + esc(o.np) + ' • ' : ''}${esc(o.peran || (o.seg === 'SBP' ? 'PRM / ARM' : o.seg === 'SME' ? 'RM' : 'RM'))}${o.seg ? ' • Segmen ' + esc(o.seg) : ''}</small>
-      <span class="pf-tgl">${ic('calendar', 13)} Posisi data <b>${esc(U.tgl(D.tgl))}</b></span></div></div>${pilih}</section>`;
-  },
-  /** Angka yang dipakai kartu (isian yang sedang diketik = pratinjau). */
-  angka(D) {
-    const A = Object.assign({}, D.angka), x = PERF.isi;
-    if (x) {
-      Object.keys(x).forEach((f) => { if (!(f === 'pipe' && D.pipeOto)) A[f] = x[f]; });
-      A.proyeksi = A.bd + A.pipe - A.an - A.turun + A.cair - A.opt; A.selisih = A.proyeksi - A.bd;
+    h += `<div class="pv-info"><span class="pf-tgl">${ic('calendar', 13)} Posisi terkini <b>${esc(perfTgl(D.tgl))}</b></span><span class="pf-tgl">${ic('target', 13)} Dasar proyeksi <b>${D.dasar.kini ? 'BD terkini' : esc(perfTgl(D.dasar.t) !== '—' ? perfTgl(D.dasar.t) : perfLbl(D.dasar.p))}</b></span><span class="pf-tgl">${ic('edit', 13)} Isian periode <b>${esc(perfLbl(D.per))}</b></span>${PerfData.sedang() ? '<span class="spin sm" title="Memperbarui…"></span>' : ''}</div>`;
+    if (D.menghitung) h += `<div class="alert alert-info pf-note">${ic('info', 16)}<div>Posisi akhir bulan sebelumnya sedang dihitung otomatis dari base data (±5 menit). Kolom bulan akan terisi setelah halaman dimuat ulang nanti.</div></div>`;
+    if (D.dasar.kini) h += `<div class="alert alert-warn pf-note">${ic('alertc', 16)}<div>Posisi akhir bulan lalu (${esc(perfLbl(D.dasar.p))}) belum tersedia, sehingga Proyeksi sementara memakai <b>Baki Debet terkini</b>.${D.admin ? ' Lengkapi lewat tombol <b>Riwayat bulan lalu</b>.' : ''}</div></div>`;
+    if (!S.rows.length) {
+      h += `<div class="card pad pf-kosong">${ic('users', 26)}<b>Belum ada data Performance ${esc(PERF.seg)}</b><span class="muted">${D.semua ? 'Belum ada ' + (sbp ? 'PRM / ARM' : 'RM') + ' di base data maupun riwayat.' : 'NPP Anda belum tercatat sebagai ' + (sbp ? 'PRM / ARM' : 'RM') + ' di kolom <b>NPP_RM</b> base data. Hubungi Super Admin bila seharusnya ada.'}</span></div>`;
+      return h + '</div>';
     }
-    return A;
+    h += this.grafik(D, S);
+    h += this.tabel(D, S, sbp);
+    return h + '</div>';
   },
-  kartu(D) {
-    const A = this.angka(D), per = perfBulan(D.periode), pr = !!PERF.isi;
-    const naik = A.selisih >= 0;
-    const k = (o) => UI.kpi(Object.assign({ unit: '' }, o));
-    return `<section class="grid g4 pf-kpi" id="pfKpi">` +
-      k({ icon: 'wallet', c: '#DB2777', label: 'Baki Debet', v: U.rpS(A.bd), foot: [`${U.num(A.n)} debitur aktif`, U.rp(A.bd)], tip: 'Posisi Tgl_Data terbaru: ' + U.tgl(D.tgl, true) }) +
-      k({ icon: 'kanban', c: '#8B5CF6', label: 'Pipeline', v: U.rpS(A.pipe), badge: `<span class="pill ${D.pipeOto ? 'pill-info' : 'pill-grey'}">${D.pipeOto ? 'Otomatis' : 'Manual'}</span>`, foot: [D.pipeOto ? `${U.num((D.pipeInfo || {}).n || 0)} pipeline • ${U.esc(per)}` : U.esc(per), U.rp(A.pipe)] }) +
-      k({ icon: 'calclock', c: '#F97316', label: 'Angsuran', v: U.rpS(A.an), foot: ['Total debitur aktif', U.rp(A.an)], tip: 'Jumlah kolom Angsuran semua debitur aktif NPP ini (base data terbaru)' }) +
-      k({ icon: 'downtrend', c: '#E11D48', label: 'Penurunan', v: U.rpS(A.turun), foot: [U.esc(per), U.rp(A.turun)] }) +
-      k({ icon: 'arrowup', c: '#14B8A6', label: 'Pencairan Eksisting', v: U.rpS(A.cair), foot: [U.esc(per), U.rp(A.cair)] }) +
-      k({ icon: 'sliders', c: '#3B82F6', label: 'Optimalisasi', v: U.rpS(A.opt), foot: [U.esc(per), U.rp(A.opt)] }) +
-      `<div class="pf-hasil">` +
-      k({ icon: 'target', c: '#7C3AED', label: 'Proyeksi BD' + (pr ? ' (pratinjau)' : ''), v: U.rpS(A.proyeksi), foot: ['BD + Pipeline − Angsuran − Penurunan + Pencairan Eksisting − Optimalisasi', U.rp(A.proyeksi)], vcls: 'pf-proy' }) +
-      k({ icon: naik ? 'up' : 'downtrend', c: naik ? '#16A34A' : '#E11D48', label: 'Proyeksi BD vs Baki Debet' + (pr ? ' (pratinjau)' : ''), v: (naik ? '+' : '') + U.rpS(A.selisih), vcls: naik ? 'pos' : 'neg',
-        badge: A.bd ? `<span class="pill ${naik ? 'pill-pos' : 'pill-neg'}">${naik ? '▲' : '▼'} ${U.dec(Math.abs(A.selisih) / A.bd * 100, 1)}%</span>` : '', foot: ['Proyeksi BD − Baki Debet', (naik ? '+' : '') + U.rp(A.selisih)] }) +
-      `</div></section>`;
+  // ---------------------------------------------------------------- grafik Jan–Des
+  titik(D, S) {
+    const kini = D.tgl.slice(0, 4) === D.tahun ? Number(D.per.slice(5, 7)) - 1 : -1;
+    const tAkhir = {}; D.kolom.forEach((k) => { tAkhir[k.p] = k.t; });
+    return S.grafik.map((v, i) => { const p = D.tahun + '-' + String(i + 1).padStart(2, '0'); return { p, v, kini: i === kini, t: i === kini ? D.tgl : tAkhir[p] || '' }; });
   },
-  isian(D) {
+  grafik(D, S) {
     const { esc, ic } = U;
-    const s = D.isian || {}, x = PERF.isi || {};
-    const nilai = (f) => (x[f] !== undefined ? x[f] : s[f] || 0);
-    const fld = (f, label, ikon, kunci) => `<label class="fld pf-in"><span>${ic(ikon, 14)} ${label}</span><div class="pf-rp"><i>Rp</i><input type="text" inputmode="numeric" autocomplete="off" data-act="isi" data-f="${f}" value="${U.num(nilai(f))}" ${kunci || !D.bolehUbah ? 'disabled' : ''} aria-label="${label}"></div>${f === 'pipe' && D.pipeOto ? '<small class="muted">Otomatis dari menu Pipeline (Rencana Pencairan)</small>' : ''}</label>`;
-    const saklar = D.admin ? `<div class="pf-sw"><label class="sw-tgl" title="Pipeline otomatis dari menu Pipeline"><input type="checkbox" data-act="pipeOto" ${D.pipeOto ? 'checked' : ''} aria-label="Pipeline otomatis dari menu Pipeline"><i></i></label>
-      <div><b>Pipeline otomatis</b><small class="muted">${D.pipeOto ? 'ON — jumlah <b>Rencana Pencairan</b> di menu Pipeline (NPP & periode yang sama).' : 'OFF — Pipeline diisi manual di sini.'} Berlaku untuk semua RM / PRM / ARM.</small></div></div>` : '';
-    const info = D.isian && D.isian.t ? `<small class="muted pf-oleh">${ic('clock', 12)} Diperbarui ${esc(U.tglJam(D.isian.t))}${D.isian.oleh ? ' oleh ' + esc(D.isian.oleh) : ''}</small>` : '';
-    return `<section class="card pf-isi"><div class="card-h pad"><div><h3>${ic('edit', 18, 'pink')} Isian bulan ${esc(perfBulan(D.periode))}</h3><p>${D.bolehUbah ? 'Angka ini dipakai menghitung Proyeksi BD. Kartu di atas berubah langsung saat Anda mengetik.' : 'Hanya pemilik NPP, atasannya, atau Super Admin yang dapat mengubah isian.'}</p></div>
-      <label class="sel-wrap" title="Periode isian">${ic('calendar', 15)}<input type="month" class="pf-bln" data-act="periode" value="${esc(D.periode)}" aria-label="Periode isian"></label></div>
-      <div class="pf-isi-b">${fld('pipe', 'Pipeline', 'kanban', D.pipeOto)}${fld('turun', 'Penurunan', 'downtrend')}${fld('cair', 'Pencairan Eksisting', 'arrowup')}${fld('opt', 'Optimalisasi', 'sliders')}</div>
-      ${saklar}
-      <div class="card-f pf-isi-f">${info || '<span></span>'}${D.bolehUbah ? `<div class="row-g">${PERF.isi ? '<button class="btn btn-secondary" data-act="batal">Batal</button>' : ''}<button class="btn btn-primary" data-act="simpan" ${PERF.sibuk ? 'disabled' : ''}>${PERF.sibuk ? '<span class="spin"></span> Menyimpan…' : ic('check', 16) + ' Simpan isian'}</button></div>` : ''}</div></section>`;
-  },
-  grafikKartu(D) {
-    const { esc, ic } = U;
-    const B = D.bulan || [], ada = B.filter((b) => b.bd !== null);
-    const terbaru = D.tgl && D.tgl.slice(0, 4) === D.tahun ? D.angka.bd : (ada.length ? ada[ada.length - 1].bd : 0);
-    const awal = ada.length ? ada[0] : null;
-    const ubah = awal && awal.bd ? (terbaru - awal.bd) / awal.bd * 100 : null;
-    const tabel = `<details class="pf-tbl"><summary>${ic('list', 14)} Lihat angka per bulan</summary><div class="tbl-wrap"><table class="tbl sm"><thead><tr><th>Bulan</th><th>Posisi data</th><th class="r">Baki Debet</th><th class="r">vs terbaru</th></tr></thead><tbody>${B.map((b) => `<tr><td>${esc(perfBulan(b.p))}</td><td>${b.t ? esc(U.tgl(b.t)) : '—'}</td><td class="r tnum">${b.bd === null ? '—' : U.rp(b.bd)}</td><td class="r tnum ${b.bd === null ? '' : terbaru - b.bd >= 0 ? 'pos' : 'neg'}">${b.bd === null ? '—' : (terbaru - b.bd >= 0 ? '+' : '') + U.rpS(terbaru - b.bd)}</td></tr>`).join('')}</tbody></table></div></details>`;
-    return `<section class="card pf-grf"><div class="card-h pad"><div><h3>${ic('up', 18, 'pink')} Pergerakan Baki Debet ${esc(D.tahun)}</h3><p>Posisi akhir bulan Januari–Desember dibanding Baki Debet terbaru (${esc(U.tgl(D.tgl))}).</p></div>
-      <div class="pf-angka"><b class="tnum">${U.rpS(terbaru)}</b>${ubah === null ? '' : `<span class="pill ${ubah >= 0 ? 'pill-pos' : 'pill-neg'}">${ubah >= 0 ? '▲' : '▼'} ${U.dec(Math.abs(ubah), 1)}% sejak ${esc(U.BLN[Number(awal.p.slice(5, 7)) - 1])}</span>`}</div></div>
-      <div class="pf-lg"><span><i class="pf-lg-a"></i>Baki Debet akhir bulan</span><span><i class="pf-lg-b"></i>Baki Debet terbaru</span></div>
-      <div class="pf-chart" id="pfChart" role="img" aria-label="${esc('Grafik Baki Debet ' + D.tahun + ': ' + ada.map((b) => U.BLN[Number(b.p.slice(5, 7)) - 1] + ' ' + U.rpS(b.bd)).join(', '))}">${ada.length ? this.svgGaris(B, terbaru) : `<div class="pf-kosong sm">${ic('up', 22)}<span class="muted">Belum ada riwayat Baki Debet tahun ${esc(D.tahun)}.</span></div>`}<div class="pf-tt" hidden></div></div>
-      ${ada.length ? tabel : ''}</section>`;
+    const B = this.titik(D, S), ada = B.filter((b) => b.v !== null);
+    const iK = B.findIndex((b) => b.kini), kini = iK > -1 ? B[iK].v : (ada.length ? ada[ada.length - 1].v : 0);
+    const dasar = S.total.dasar, ubah = !D.dasar.kini && dasar ? (kini - dasar) / dasar * 100 : null;
+    const judul = D.semua ? `Pergerakan Total Baki Debet ${PERF.seg} ${D.tahun}` : `Pergerakan Baki Debet ${D.tahun}`;
+    const sub = D.semua ? `Total ${S.rows.length} ${PERF.seg === 'SBP' ? 'PRM / ARM' : 'RM'} • posisi akhir bulan Januari–Desember, ${esc(perfLbl(D.per))} = posisi terkini ${esc(perfTgl(D.tgl))}.` : `${esc(S.rows[0].nama)} • posisi akhir bulan Januari–Desember, ${esc(perfLbl(D.per))} = posisi terkini ${esc(perfTgl(D.tgl))}.`;
+    return `<section class="card pf-grf"><div class="card-h pad"><div><h3>${ic('up', 18, 'pink')} ${esc(judul)}</h3><p>${sub}</p></div>
+      <div class="pf-angka"><b class="tnum">${U.rpS(kini)}</b>${ubah === null ? '' : `<span class="pill ${ubah >= 0 ? 'pill-pos' : 'pill-neg'}" title="${esc(perfTgl(D.tgl))} dibanding ${esc(perfLbl(D.dasar.p))}">${ubah >= 0 ? '▲' : '▼'} ${perfS(Math.abs(kini - dasar))} (${U.dec(Math.abs(ubah), 1)}%) vs ${esc(perfLbl(D.dasar.p))}</span>`}</div></div>
+      <div class="pf-lg"><span><i class="pf-lg-a"></i>Baki Debet akhir bulan</span><span><i class="pv-lg-k"></i>Posisi terkini (${esc(perfTgl(D.tgl))})</span></div>
+      <div class="pf-chart" id="pfChart" role="img" aria-label="${esc(judul + ': ' + ada.map((b) => (b.kini ? perfTgl(b.t) : perfLbl(b.p)) + ' ' + U.rpS(b.v)).join(', '))}">${ada.length ? this.svgGaris(B) : `<div class="pf-kosong sm">${ic('up', 22)}<span class="muted">Belum ada Baki Debet tahun ${esc(D.tahun)}.</span></div>`}<div class="pf-tt" hidden></div></div></section>`;
   },
   /** W = lebar wadah sebenarnya (digambar ulang saat ukuran berubah) agar teks tidak melar. */
-  svgGaris(B, terbaru, W) {
+  svgGaris(B, W) {
     W = Math.max(280, Math.round(W || 720));
-    const sempit = W < 520, H = sempit ? 230 : 280, L = sempit ? 52 : 70, R = sempit ? 10 : 18, T = 18, Bw = 30;
-    const vals = B.filter((b) => b.bd !== null).map((b) => b.bd).concat([terbaru]);
+    const sempit = W < 520, H = sempit ? 230 : 280, L = sempit ? 52 : 70, R = sempit ? 12 : 18, T = 18, Bw = 30;
+    const vals = B.filter((b) => b.v !== null).map((b) => b.v);
     let lo = Math.min(...vals), hi = Math.max(...vals);
     if (hi === lo) { hi = hi ? hi * 1.05 : 1; lo = lo * 0.95; }
     const pad = (hi - lo) * 0.12;
@@ -182,11 +155,10 @@ Pages.performance = {
     const st = perfLangkah(hi - lo), y0 = Math.floor(lo / st) * st, y1 = Math.ceil(hi / st) * st;
     const x = (i) => L + (W - L - R) * (i / 11), y = (v) => T + (H - T - Bw) * (1 - (v - y0) / (y1 - y0 || 1));
     let g = '';
-    for (let v = y0; v <= y1 + st / 2; v += st) g += `<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" class="pf-grid"/><text x="${L - 10}" y="${(y(v) + 4).toFixed(1)}" class="pf-tick" text-anchor="end">${U.esc(U.rpS(v).replace('Rp. ', ''))}</text>`;
-    B.forEach((b, i) => { if (!sempit || i % 2 === 0 || i === 11) g += `<text x="${x(i).toFixed(1)}" y="${H - 8}" class="pf-tick" text-anchor="middle">${U.BLN[i]}</text>`; });
-    // segmen bulan berurutan yang berisi data
+    for (let v = y0; v <= y1 + st / 2; v += st) g += `<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" class="pf-grid"/><text x="${L - 10}" y="${(y(v) + 4).toFixed(1)}" class="pf-tick" text-anchor="end">${U.esc(perfS(v))}</text>`;
+    B.forEach((b, i) => { if (!sempit || i % 2 === 0 || b.kini) g += `<text x="${x(i).toFixed(1)}" y="${H - 8}" class="pf-tick${b.kini ? ' pv-tk' : ''}" text-anchor="middle">${PERF_BLN[i]}</text>`; });
     const seg = []; let cur = [];
-    B.forEach((b, i) => { if (b.bd === null) { if (cur.length) seg.push(cur); cur = []; } else cur.push([x(i), y(b.bd)]); });
+    B.forEach((b, i) => { if (b.v === null) { if (cur.length) seg.push(cur); cur = []; } else cur.push([x(i), y(b.v)]); });
     if (cur.length) seg.push(cur);
     let path = '', area = '';
     seg.forEach((P) => {
@@ -194,168 +166,173 @@ Pages.performance = {
       path += `<path d="${d}" class="pf-ln"/>`;
       if (P.length > 1) area += `<path d="${d} L${P[P.length - 1][0].toFixed(1)},${H - Bw} L${P[0][0].toFixed(1)},${H - Bw} Z" class="pf-ar"/>`;
     });
-    const yr = y(terbaru);
-    const dot = B.map((b, i) => (b.bd === null ? '' : `<circle cx="${x(i).toFixed(1)}" cy="${y(b.bd).toFixed(1)}" r="3.5" class="pf-dot" data-i="${i}"/>`)).join('');
+    const dot = B.map((b, i) => (b.v === null ? '' : `<circle cx="${x(i).toFixed(1)}" cy="${y(b.v).toFixed(1)}" r="${b.kini ? 5 : 3.5}" class="pf-dot${b.kini ? ' pv-dk' : ''}" data-i="${i}"/>`)).join('');
     return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" class="pf-svg" aria-hidden="true" data-l="${L}" data-r="${R}" data-w="${W}" data-h="${H}">
       <defs><linearGradient id="pfGs" x1="0" x2="1"><stop offset="0" stop-color="#F43F7A"/><stop offset="1" stop-color="#8B5CF6"/></linearGradient>
       <linearGradient id="pfGa" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#F43F7A" stop-opacity=".18"/><stop offset="1" stop-color="#8B5CF6" stop-opacity="0"/></linearGradient></defs>
-      ${g}${area}<line x1="${L}" x2="${W - R}" y1="${yr.toFixed(1)}" y2="${yr.toFixed(1)}" class="pf-ref"/><text x="${L + 6}" y="${(yr - 6).toFixed(1)}" class="pf-ref-t">Terbaru ${U.esc(U.rpS(terbaru))}</text>
-      ${path}<line class="pf-kursor" x1="0" x2="0" y1="${T}" y2="${H - Bw}" visibility="hidden"/>${dot}<circle class="pf-aktif" r="6" cx="0" cy="0" visibility="hidden"/></svg>`;
+      ${g}${area}${path}<line class="pf-kursor" x1="0" x2="0" y1="${T}" y2="${H - Bw}" visibility="hidden"/>${dot}<circle class="pf-aktif" r="6" cx="0" cy="0" visibility="hidden"/></svg>`;
   },
   /** Tooltip grafik: kursor / sentuhan → bulan terdekat yang berisi data. */
   pasangGrafik(root) {
     const host = root.querySelector('#pfChart');
     let svg = host && host.querySelector('svg');
     if (!svg) return;
-    const D = this.data(), B = D.bulan, tt = host.querySelector('.pf-tt');
-    const terbaru = D.tgl && D.tgl.slice(0, 4) === D.tahun ? D.angka.bd : (B.filter((b) => b.bd !== null).slice(-1)[0] || {}).bd || 0;
-    const gambar = () => {                                       // ukuran wadah sebenarnya
+    const D = PERF.d, B = this.titik(D, D.seg[PERF.seg]), tt = host.querySelector('.pf-tt');
+    const gambar = () => {
       const w = Math.round(host.clientWidth - 20);
-      if (w > 0 && Math.abs(w - Number(svg.dataset.w)) > 2) { const t = document.createElement('div'); t.innerHTML = this.svgGaris(B, terbaru, w); svg.replaceWith(t.firstElementChild); svg = host.querySelector('svg'); pasang(); }
+      if (w > 0 && Math.abs(w - Number(svg.dataset.w)) > 2) { const t = document.createElement('div'); t.innerHTML = this.svgGaris(B, w); svg.replaceWith(t.firstElementChild); svg = host.querySelector('svg'); pasang(); }
     };
     if (this._roG) this._roG.disconnect();
     if (typeof ResizeObserver !== 'undefined') { this._roG = new ResizeObserver(U.debounce(() => { if (host.isConnected) gambar(); }, 80)); this._roG.observe(host); }
     const pasang = () => {
-    const W = Number(svg.dataset.w), L = Number(svg.dataset.l), R = Number(svg.dataset.r), Hh = Number(svg.dataset.h);
-    const kur = svg.querySelector('.pf-kursor'), akt = svg.querySelector('.pf-aktif');
-    const sembunyi = () => { tt.hidden = true; kur.setAttribute('visibility', 'hidden'); akt.setAttribute('visibility', 'hidden'); };
-    const gerak = (e) => {
-      const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) / r.width * W;
-      let i = Math.round((px - L) / ((W - L - R) / 11));
-      i = Math.max(0, Math.min(11, i));
-      if (B[i].bd === null) {                                    // cari bulan berisi terdekat
-        let best = -1;
-        B.forEach((b, j) => { if (b.bd !== null && (best < 0 || Math.abs(j - i) < Math.abs(best - i))) best = j; });
-        if (best < 0) return sembunyi();
-        i = best;
-      }
-      const dot = svg.querySelector(`.pf-dot[data-i="${i}"]`);
-      const cx = Number(dot.getAttribute('cx')), cy = Number(dot.getAttribute('cy'));
-      kur.setAttribute('x1', cx); kur.setAttribute('x2', cx); kur.setAttribute('visibility', 'visible');
-      akt.setAttribute('cx', cx); akt.setAttribute('cy', cy); akt.setAttribute('visibility', 'visible');
-      const b = B[i], sel = terbaru - b.bd, pct = b.bd ? sel / b.bd * 100 : 0;
-      tt.innerHTML = `<b>${U.esc(perfBulan(b.p))}</b><small>Posisi ${U.esc(U.tgl(b.t))} • ${U.num(b.n)} debitur</small>
-        <div><i class="pf-lg-a"></i>Baki Debet <b class="tnum">${U.esc(U.rp(b.bd))}</b></div>
-        <div class="${sel >= 0 ? 'pos' : 'neg'}"><i class="pf-lg-b"></i>Terbaru vs bulan ini <b class="tnum">${sel >= 0 ? '+' : ''}${U.esc(U.rpS(sel))} (${sel >= 0 ? '+' : ''}${U.dec(pct, 1)}%)</b></div>`;
-      tt.hidden = false;
-      const hr = host.getBoundingClientRect(), ox = r.left - hr.left, oy = r.top - hr.top;
-      const hx = ox + cx / W * r.width, kiri = hx > hr.width * 0.6;
-      tt.style.left = (kiri ? Math.max(4, hx - tt.offsetWidth - 14) : Math.min(hr.width - tt.offsetWidth - 4, hx + 14)) + 'px';
-      tt.style.top = Math.max(4, oy + cy / Hh * r.height - tt.offsetHeight / 2) + 'px';
-    };
-    let jenis = '';                                              // sentuhan: tooltip tetap sampai ketukan berikutnya
-    svg.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && jenis === 'touch') return; jenis = e.pointerType; gerak(e); });
-    svg.addEventListener('pointerdown', (e) => { jenis = e.pointerType; gerak(e); });
-    svg.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && jenis === 'mouse') sembunyi(); });
+      const W = Number(svg.dataset.w), L = Number(svg.dataset.l), R = Number(svg.dataset.r), Hh = Number(svg.dataset.h);
+      const kur = svg.querySelector('.pf-kursor'), akt = svg.querySelector('.pf-aktif');
+      const sembunyi = () => { tt.hidden = true; kur.setAttribute('visibility', 'hidden'); akt.setAttribute('visibility', 'hidden'); };
+      const gerak = (e) => {
+        const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) / r.width * W;
+        let i = Math.max(0, Math.min(11, Math.round((px - L) / ((W - L - R) / 11))));
+        if (B[i].v === null) {
+          let best = -1;
+          B.forEach((b, j) => { if (b.v !== null && (best < 0 || Math.abs(j - i) < Math.abs(best - i))) best = j; });
+          if (best < 0) return sembunyi();
+          i = best;
+        }
+        const dot = svg.querySelector(`.pf-dot[data-i="${i}"]`);
+        const cx = Number(dot.getAttribute('cx')), cy = Number(dot.getAttribute('cy'));
+        kur.setAttribute('x1', cx); kur.setAttribute('x2', cx); kur.setAttribute('visibility', 'visible');
+        akt.setAttribute('cx', cx); akt.setAttribute('cy', cy); akt.setAttribute('visibility', 'visible');
+        const b = B[i];
+        let j = i - 1; while (j >= 0 && B[j].v === null) j--;
+        const sel = j >= 0 ? b.v - B[j].v : null;
+        tt.innerHTML = `<b>${U.esc(b.kini ? perfTgl(b.t) + ' (terkini)' : perfLbl(b.p))}</b><small>${b.kini ? 'Posisi data terbaru' : b.t ? 'Posisi akhir bulan ' + U.esc(perfTgl(b.t)) : 'Posisi akhir bulan'}</small>
+          <div><i class="pf-lg-a"></i>Baki Debet <b class="tnum">${U.esc(U.rp(b.v))}</b></div>
+          ${sel === null ? '' : `<div class="${sel >= 0 ? 'pos' : 'neg'}">${sel >= 0 ? '▲' : '▼'} vs ${U.esc(perfLbl(B[j].p))} <b class="tnum">${sel >= 0 ? '+' : '−'}${U.esc(perfS(Math.abs(sel)))}${B[j].v ? ' (' + U.dec(Math.abs(sel) / B[j].v * 100, 1) + '%)' : ''}</b></div>`}`;
+        tt.hidden = false;
+        const hr = host.getBoundingClientRect(), ox = r.left - hr.left, oy = r.top - hr.top;
+        const hx = ox + cx / W * r.width, kiri = hx > hr.width * 0.6;
+        tt.style.left = (kiri ? Math.max(4, hx - tt.offsetWidth - 14) : Math.min(hr.width - tt.offsetWidth - 4, hx + 14)) + 'px';
+        tt.style.top = Math.max(4, oy + cy / Hh * r.height - tt.offsetHeight / 2) + 'px';
+      };
+      let jenis = '';                                              // sentuhan: tooltip tetap sampai ketukan berikutnya
+      svg.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && jenis === 'touch') return; jenis = e.pointerType; gerak(e); });
+      svg.addEventListener('pointerdown', (e) => { jenis = e.pointerType; gerak(e); });
+      svg.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && jenis === 'mouse') sembunyi(); });
     };
     pasang();
     gambar();
   },
-  // ---------------------------------------------------------------- Contribution Skyline
-  skylineKartu(D) {
+  // ---------------------------------------------------------------- tabel Movement
+  tabel(D, S, sbp) {
     const { esc, ic } = U;
-    const S = D.skyline || [];
-    const tot = S.reduce((s, x) => s + x[2], 0), n = S.reduce((s, x) => s + x[1], 0);
-    const top = S.slice().sort((a, b) => b[2] - a[2])[0];
-    const pilih = PERF.skPilih && S.find((x) => x[0] === PERF.skPilih);
-    const ket = pilih ? `<b>${esc(U.tgl(pilih[0], true))}</b> — ${U.num(pilih[1])} debitur cair, ${esc(U.rp(pilih[2]))}` : `<span class="muted">${matchMedia('(hover: hover)').matches ? 'Arahkan kursor' : 'Ketuk'} ke bangunan untuk melihat rincian hari itu.</span>`;
-    return `<section class="card pf-sky"><div class="card-h pad"><div><h3>${ic('building', 18, 'pink')} Contribution Skyline ${esc(D.tahun)}</h3><p>Pencairan harian dari <b>Tgl Booking</b> & Maks Kredit (base data terbaru). Bangunan makin tinggi = pencairan makin besar.</p></div></div>
-      <div class="pf-sky-st">
-        <div><small>Total pencairan</small><b class="tnum">${U.rpS(tot)}</b></div>
-        <div><small>Debitur cair</small><b class="tnum">${U.num(n)}</b></div>
-        <div><small>Hari pencairan</small><b class="tnum">${U.num(S.length)}</b></div>
-        <div><small>Hari tertinggi</small><b class="tnum">${top ? esc(U.tgl(top[0])) : '—'}</b>${top ? `<em class="tnum">${U.rpS(top[2])}</em>` : ''}</div></div>
-      <div class="pf-sky-v" id="pfSky">${this.svgSkyline(S, D.tahun, D.orang.nama)}</div>
-      <div class="pf-sky-f"><p class="pf-sky-k" id="pfSkyK">${ket}</p><span class="pf-sky-lg">Lebih sedikit ${[0, 1, 2, 3, 4].map((i) => `<i class="lv${i}"></i>`).join('')} Lebih banyak</span></div></section>`;
+    const pilih = this.bulan(D);
+    const K = D.kolom.map((k, i) => Object.assign({ i }, k)).filter((k) => pilih.has(k.p));
+    const kolIsi = sbp ? [['pipe', 'Pipeline'], ['an', 'Angsuran']] : [['pipe', 'Pipeline'], ['an', 'Angsuran'], ['turun', 'Penurunan'], ['cair', 'Pencairan Eksisting'], ['opt', 'Optimalisasi']];
+    const delta = (v, lalu) => {
+      if (v === null || v === undefined || lalu === null || lalu === undefined) return '';
+      const d = v - lalu;
+      return d === 0 ? '<small class="pv-d">= 0</small>' : `<small class="pv-d ${d > 0 ? 'pos' : 'neg'}">${d > 0 ? '▲' : '▼'} ${perfS(Math.abs(d))}</small>`;
+    };
+    const rp = (v) => (v === null || v === undefined ? '<span class="muted">–</span>' : U.rpS(v));
+    const sel = (v) => `<b class="${v > 0 ? 'pos' : v < 0 ? 'neg' : ''}">${v > 0 ? '+' : ''}${U.rpS(v)}</b>`;
+    const lalu = (bd, i) => (i > 0 ? bd[i - 1] : null);
+    const dsr = (r) => (D.dasar.kini ? null : r.dasar);
+    const chips = D.kolom.map((k) => `<button type="button" class="chip sm${pilih.has(k.p) ? ' on' : ''}${k.t ? '' : ' kosong'}" data-act="bln" data-p="${k.p}" aria-pressed="${pilih.has(k.p)}" title="${k.t ? 'Posisi ' + esc(perfTgl(k.t)) : 'Belum ada data bulan ini'}">${esc(perfLbl(k.p))}</button>`).join('');
+    const baris = (r) => {
+      const isi = (f) => {
+        if (sbp && f === 'an') return `<td class="num">${U.rpS(r.an)}<small class="muted">otomatis</small></td>`;
+        return r.ubah ? `<td class="num"><button type="button" class="pv-isi" data-act="isi" data-k="${esc(r.k)}" title="Isi / ubah">${U.rpS(r[f])}</button></td>` : `<td class="num">${U.rpS(r[f])}</td>`;
+      };
+      return `<tr>
+        <td class="pv-nm"><div class="pv-nm-i"><div><b>${esc(r.nama)}</b><small class="muted">${r.np ? 'NPP ' + esc(r.np) + ' • ' : ''}${U.num(r.n)} debitur</small></div>${r.ubah ? `<button type="button" class="btn-icon sm" data-act="isi" data-k="${esc(r.k)}" aria-label="Isi angka ${esc(r.nama)}" title="Isi Pipeline${sbp ? '' : ', Angsuran, Penurunan, Pencairan Eksisting & Optimalisasi'}">${ic('edit', 15)}</button>` : ''}</div></td>
+        ${K.map((k) => `<td class="num">${rp(r.bd[k.i])}${delta(r.bd[k.i], lalu(r.bd, k.i))}</td>`).join('')}
+        <td class="num pv-kini">${U.rpS(r.kini)}${delta(r.kini, dsr(r))}</td>
+        ${kolIsi.map(([f]) => isi(f)).join('')}
+        <td class="num pv-proy">${U.rpS(r.proy)}</td><td class="num">${sel(r.sel)}</td></tr>`;
+    };
+    const T = S.total;
+    const total = D.semua && S.rows.length > 1 ? `<tfoot><tr class="tot"><td class="pv-nm"><b>Total ${esc(PERF.seg)}</b></td>
+        ${K.map((k) => `<td class="num"><b>${rp(T.bd[k.i])}</b>${delta(T.bd[k.i], lalu(T.bd, k.i))}</td>`).join('')}
+        <td class="num pv-kini"><b>${U.rpS(T.kini)}</b>${delta(T.kini, D.dasar.kini ? null : T.dasar)}</td>
+        ${kolIsi.map(([f]) => `<td class="num"><b>${U.rpS(T[f])}</b></td>`).join('')}
+        <td class="num pv-proy"><b>${U.rpS(T.proy)}</b></td><td class="num">${sel(T.sel)}</td></tr></tfoot>` : '';
+    const dasarL = D.dasar.kini ? 'BD terkini' : 'BD ' + perfLbl(D.dasar.p);
+    const rumus = sbp ? `${dasarL} + Pipeline − Angsuran` : `${dasarL} + Pipeline − Angsuran − Penurunan + Pencairan Eksisting − Optimalisasi`;
+    return `<section class="card pv-mv"><div class="card-h pad"><div><h3>${ic('list', 18, 'pink')} Movement ${sbp ? 'PRM / ARM SBP' : 'RM SME'}</h3><p>${D.semua ? 'Semua ' + (sbp ? 'PRM / ARM' : 'RM') + ' di database' : 'Performance Anda'} • nominal dalam Rp (Jt / M) • ▲ / ▼ = naik / turun dibanding bulan sebelumnya.</p></div></div>
+      <div class="pv-bln"><span class="lbl">${ic('calendar', 13)} Bulan</span><div class="pv-chips">${chips}</div>
+        <div class="pv-bln-a"><button type="button" class="btn-link" data-act="blnN" data-n="3">3 terakhir</button><button type="button" class="btn-link" data-act="blnN" data-n="99">Semua</button><button type="button" class="btn-link" data-act="blnN" data-n="0">Ciutkan</button></div></div>
+      <div class="tbl-wrap pv-wrap"><table class="tbl sm pv-t">
+        <thead><tr><th rowspan="2" class="pv-nm">Nama ${sbp ? 'PRM / ARM' : 'RM'}</th><th colspan="${K.length + 1}" class="pv-grp">Baki Debet</th>
+          ${kolIsi.map(([, l]) => `<th rowspan="2" class="num">${l}${sbp && l === 'Angsuran' ? '<small>otomatis</small>' : ''}</th>`).join('')}<th rowspan="2" class="num">Proyeksi BD</th><th rowspan="2" class="num">Proyeksi Vs<br>Baki Debet</th></tr>
+          <tr>${K.map((k) => `<th class="num" title="${k.t ? 'Posisi ' + esc(perfTgl(k.t)) : 'Belum ada data'}">${esc(perfLbl(k.p))}</th>`).join('')}<th class="num pv-kini">${esc(perfTgl(D.tgl))}</th></tr></thead>
+        <tbody>${S.rows.map(baris).join('')}</tbody>${total}</table></div>
+      <p class="pv-ket muted">${ic('info', 13)} <span><b>Proyeksi BD</b> = ${esc(rumus)}. <b>Proyeksi Vs Baki Debet</b> = Proyeksi BD − ${esc(dasarL)}. Isian berlaku untuk periode <b>${esc(perfLbl(D.per))}</b>${S.rows.some((r) => r.ubah) ? ' — ketuk angka atau ikon pensil untuk mengisi' : ''}.</span></p></section>`;
   },
-  svgSkyline(S, tahun, nama) {
-    const y = Number(tahun), j1 = new Date(y, 0, 1), awal = (j1.getDay() + 6) % 7;       // Senin = 0
-    const nHari = (new Date(y + 1, 0, 1) - j1) / 864e5;
-    const map = {}; S.forEach((x) => { map[x[0]] = x; });
-    const max = Math.max(1, ...S.map((x) => x[2]));
-    const cx = 6.5, cy = 2.7, HM = 58;                                           // sudut landai: kota memanjang ke samping
-    const lv = (v) => (!v ? 0 : v / max <= 0.25 ? 1 : v / max <= 0.5 ? 2 : v / max <= 0.75 ? 3 : 4);
-    const W = [];
-    for (let i = 0; i < nHari; i++) {
-      const t = new Date(y, 0, 1 + i), w = Math.floor((i + awal) / 7), d = (t.getDay() + 6) % 7;
-      const k = U.isoLokal(t), x = map[k], v = x ? x[2] : 0;
-      W.push({ w, d, k, v, n: x ? x[1] : 0, h: v ? 3 + Math.sqrt(v / max) * HM : 0.9 });
-    }
-    W.sort((a, b) => (a.w + a.d) - (b.w + b.d) || a.w - b.w);
-    const nW = Math.ceil((nHari + awal) / 7);
-    const X = (w, d) => (w - d) * cx, Y = (w, d) => (w + d) * cy;
-    const minX = -7 * cx - 6, maxX = nW * cx + 6, minY = -HM - 8, maxY = (nW + 7) * cy + 22;
-    const f = (n) => n.toFixed(1);
-    const blok = W.map((b) => {
-      const x = X(b.w, b.d), y0 = Y(b.w, b.d), h = b.h;
-      const top = `${f(x)},${f(y0 - h)} ${f(x + cx)},${f(y0 + cy - h)} ${f(x)},${f(y0 + 2 * cy - h)} ${f(x - cx)},${f(y0 + cy - h)}`;
-      const kiri = `${f(x - cx)},${f(y0 + cy - h)} ${f(x)},${f(y0 + 2 * cy - h)} ${f(x)},${f(y0 + 2 * cy)} ${f(x - cx)},${f(y0 + cy)}`;
-      const kanan = `${f(x)},${f(y0 + 2 * cy - h)} ${f(x + cx)},${f(y0 + cy - h)} ${f(x + cx)},${f(y0 + cy)} ${f(x)},${f(y0 + 2 * cy)}`;
-      const L = lv(b.v);
-      const tip = b.v ? ` data-tip="<b>${U.esc(U.tgl(b.k, true))}</b><br>${U.num(b.n)} debitur cair<br>${U.esc(U.rp(b.v))}" data-act="skHari" data-t="${b.k}"` : '';
-      return `<g class="sk lv${L}${b.v ? ' isi' : ''}" style="--i:${b.w}"${tip}><polygon class="sk-l" points="${kiri}"/><polygon class="sk-r" points="${kanan}"/><polygon class="sk-t" points="${top}"/></g>`;
-    }).join('');
-    // pelat dasar & label tahun di sisi depan
-    const p0 = [X(0, 0), Y(0, 0)], p1 = [X(nW - 1, 0) + cx, Y(nW - 1, 0) + cy], p2 = [X(nW - 1, 6), Y(nW - 1, 6) + 2 * cy], p3 = [X(0, 6) - cx, Y(0, 6) + cy];
-    const tebal = 10;
-    const plat = `<polygon class="sk-pl-t" points="${f(p0[0])},${f(p0[1] - 2)} ${f(p1[0] + 4)},${f(p1[1])} ${f(p2[0])},${f(p2[1] + 2)} ${f(p3[0] - 4)},${f(p3[1])}"/>
-      <polygon class="sk-pl-d" points="${f(p3[0] - 4)},${f(p3[1])} ${f(p2[0])},${f(p2[1] + 2)} ${f(p2[0])},${f(p2[1] + 2 + tebal)} ${f(p3[0] - 4)},${f(p3[1] + tebal)}"/>
-      <polygon class="sk-pl-k" points="${f(p2[0])},${f(p2[1] + 2)} ${f(p1[0] + 4)},${f(p1[1])} ${f(p1[0] + 4)},${f(p1[1] + tebal)} ${f(p2[0])},${f(p2[1] + 2 + tebal)}"/>`;
-    const ang = Math.atan2(p2[1] - p3[1], p2[0] - p3[0]) * 180 / Math.PI;      // label di sisi depan yang panjang
-    const mx = (p3[0] + p2[0]) / 2, my = (p3[1] + p2[1]) / 2 + tebal * 0.8 + 1.5;
-    const label = `<text class="sk-lb" x="${f(mx)}" y="${f(my)}" transform="rotate(${ang.toFixed(1)} ${f(mx)} ${f(my)})" text-anchor="middle">${U.esc(String(nama).slice(0, 28).toUpperCase())} · ${tahun}</text>`;
-    return `<svg viewBox="${minX} ${minY} ${maxX - minX} ${maxY - minY}" class="sk-svg" role="img" aria-label="${U.esc('Skyline pencairan ' + tahun + ': ' + S.length + ' hari pencairan')}">${plat}${blok}${label}</svg>`;
+  // ---------------------------------------------------------------- isian (jendela)
+  baca(s) { const n = Number(String(s || '').replace(/[^\d]/g, '')); return isFinite(n) ? Math.min(n, 1e15) : 0; },
+  isi(k) {
+    const { esc, ic } = U;
+    const D = PERF.d, sbp = PERF.seg === 'SBP', r = D && D.seg[PERF.seg].rows.find((x) => x.k === k);
+    if (!r || !r.ubah) return;
+    const F = sbp ? [['pipe', 'Pipeline', 'kanban']] : [['pipe', 'Pipeline', 'kanban'], ['an', 'Angsuran', 'calclock'], ['turun', 'Penurunan', 'downtrend'], ['cair', 'Pencairan Eksisting', 'arrowup'], ['opt', 'Optimalisasi', 'sliders']];
+    const dasarL = D.dasar.kini ? 'Baki Debet terkini' : 'Baki Debet ' + perfTgl(D.dasar.t || '') ;
+    const fld = ([f, l, i]) => `<label class="fld pf-in"><span>${ic(i, 14)} ${l}</span><div class="pf-rp"><i>Rp</i><input type="text" inputmode="numeric" autocomplete="off" data-f="${f}" value="${U.num(r[f] || 0)}" aria-label="${l}"></div><small class="muted pv-hint" data-h="${f}">${U.rpS(r[f] || 0)}</small></label>`;
+    const m = U.modal({
+      title: 'Isian Performance ' + perfLbl(D.per), size: 'md', cls: 'pv-modal',
+      body: `<div class="pv-m-o"><span class="avatar" style="--c:${sbp ? '#7C3AED' : '#DB2777'}">${esc(U.inisial(r.nama))}</span><div><b>${esc(r.nama)}</b><small class="muted">${r.np ? 'NPP ' + esc(r.np) + ' • ' : ''}${sbp ? 'PRM / ARM · SBP' : 'RM · SME'}</small></div></div>
+        <div class="pv-m-d"><span>${esc(dasarL)}</span><b class="tnum">${U.rp(r.dasar)}</b></div>
+        <div class="pv-m-g">${F.map(fld).join('')}${sbp ? `<div class="fld pf-in"><span>${ic('calclock', 14)} Angsuran</span><div class="pv-ro tnum">${U.rp(r.an)}</div><small class="muted">Otomatis dari kolom Angsuran database</small></div>` : ''}</div>
+        <div class="pv-m-h" id="pvHasil"></div>
+        <p class="muted pv-m-k">Ketik dalam Rupiah penuh (contoh 7500000000 = Rp. 7,5 M).</p>`,
+      footer: `<button class="btn btn-secondary" data-x="batal">Batal</button><button class="btn btn-primary" data-x="simpan">${ic('check', 16)} Simpan</button>`
+    });
+    const q = (s) => m.el.querySelector(s), inp = [...m.el.querySelectorAll('input[data-f]')];
+    const nilai = () => { const o = {}; inp.forEach((el) => { o[el.dataset.f] = this.baca(el.value); }); return o; };
+    const hasil = () => {
+      const v = nilai(), pipe = v.pipe || 0, an = sbp ? r.an : v.an || 0;
+      const proy = r.dasar + pipe - an - (sbp ? 0 : (v.turun || 0) - (v.cair || 0) + (v.opt || 0));
+      const s = proy - r.dasar;
+      q('#pvHasil').innerHTML = `<div><span>Proyeksi BD</span><b class="tnum pf-proy">${U.rpS(proy)}</b><small class="muted tnum">${U.rp(proy)}</small></div>
+        <div><span>Proyeksi Vs Baki Debet</span><b class="tnum ${s > 0 ? 'pos' : s < 0 ? 'neg' : ''}">${s > 0 ? '+' : ''}${U.rpS(s)}</b><small class="muted tnum">${s > 0 ? '+' : ''}${U.rp(s)}</small></div>`;
+      inp.forEach((el) => { const h = q(`[data-h="${el.dataset.f}"]`); if (h) h.textContent = U.rpS(this.baca(el.value)); });
+    };
+    inp.forEach((el) => {
+      el.addEventListener('focus', () => { const v = this.baca(el.value); el.value = v ? String(v) : ''; setTimeout(() => el.select(), 0); });
+      el.addEventListener('blur', () => { el.value = U.num(this.baca(el.value)); });
+      el.addEventListener('input', hasil);
+      el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); q('[data-x=simpan]').click(); } });
+    });
+    hasil();
+    q('[data-x=batal]').onclick = () => m.close();
+    q('[data-x=simpan]').onclick = async () => {
+      const b = q('[data-x=simpan]');
+      if (b.disabled) return;
+      b.disabled = true; b.innerHTML = '<span class="spin"></span> Menyimpan…';
+      const res = await Api.call('performa.simpan', Object.assign({ k: r.k, periode: D.per, v17: true }, nilai()));
+      if (res.success && res.data && res.data.seg) {
+        PERF.d = res.data; PERF.t = Date.now(); PerfData.simpan();
+        m.close();
+        U.toast(`Isian ${perfLbl(D.per)} untuk ${r.nama} disimpan.`, 'ok');
+        if (App.halaman === 'performance') App.render({ tetap: true });
+      } else {
+        U.toast(res.message || 'Gagal menyimpan.', 'err');
+        b.disabled = false; b.innerHTML = ic('check', 16) + ' Simpan';
+      }
+    };
   },
   // ---------------------------------------------------------------- siklus halaman
   mount(root) {
     pasangAksi(root, this);
-    this.pasangGrafik(root);
-    root.querySelectorAll('.pf-in input').forEach((el) => {
-      el.addEventListener('focus', () => { const v = this.baca(el.value); el.value = v ? String(v) : ''; el.select(); });
-      el.addEventListener('blur', () => { el.value = U.num(this.baca(el.value)); });
-    });
-    const D = this.data(), e = PerfData.ambil();
-    if ((!D || Date.now() - e.t > PERF_SEGAR) && !PerfData.sedang()) PerfData.muat(null, !!D);
-  },
-  baca(s) { const n = Number(String(s || '').replace(/[^\d]/g, '')); return isFinite(n) ? Math.min(n, 1e15) : 0; },
-  /** Pindah orang / tahun / periode: tampilkan cache seketika bila ada, lalu segarkan. */
-  pindah(ubah) {
-    Object.assign(PERF, ubah);
-    PERF.isi = null; PERF.skPilih = '';
-    const e = PerfData.ambil();
-    App.render({ tetap: true });
-    if (!e || Date.now() - e.t > PERF_SEGAR) PerfData.muat().then(() => { if (App.halaman === 'performance') App.render({ tetap: true }); });
-  },
-  /** Perbarui kartu tanpa menggambar ulang form (kursor tetap di input). */
-  pratinjau() {
-    const D = this.data(), el = document.getElementById('pfKpi');
-    if (!D || !el) return;
-    const t = document.createElement('div'); t.innerHTML = this.kartu(D);
-    el.replaceWith(t.firstElementChild);
-    const f = document.querySelector('.pf-isi-f .row-g');
-    if (f && PERF.isi && !f.querySelector('[data-act=batal]')) f.insertAdjacentHTML('afterbegin', '<button class="btn btn-secondary" data-act="batal">Batal</button>');
-  },
-  async simpan() {
-    const D = this.data();
-    if (!D || !D.bolehUbah || PERF.sibuk) return;
-    const isi = {};
-    document.querySelectorAll('.pf-in input[data-f]').forEach((el) => { if (!el.disabled) isi[el.dataset.f] = this.baca(el.value); });
-    PERF.sibuk = true; this.tombol();
-    const r = await Api.call('performa.simpan', Object.assign({ k: D.k, periode: D.periode, tahun: D.tahun }, isi));
-    PERF.sibuk = false;
-    if (r.success) { PERF.isi = null; PerfData.simpan({ k: D.k, tahun: D.tahun, periode: D.periode }, r.data); U.toast(`Isian ${perfBulan(D.periode)} untuk ${D.orang.nama} disimpan.`, 'ok'); App.render({ tetap: true }); }
-    else { U.toast(r.message || 'Gagal menyimpan.', 'err'); this.tombol(); }
-  },
-  tombol() {
-    const b = document.querySelector('[data-act=simpan]');
-    if (b) { b.disabled = PERF.sibuk; b.innerHTML = PERF.sibuk ? '<span class="spin"></span> Menyimpan…' : U.ic('check', 16) + ' Simpan isian'; }
+    if (PERF.d) this.pasangGrafik(root);
+    const ch = root.querySelector('.pv-chips .chip.on:last-of-type') || root.querySelector('.pv-chips .chip:last-child');   // HP: bulan terbaru terlihat
+    if (ch && ch.parentElement.scrollWidth > ch.parentElement.clientWidth) ch.parentElement.scrollLeft = ch.parentElement.scrollWidth;
+    if (PerfData.perlu() || (!PERF.d && !PERF.jalan && !PERF.lama)) PerfData.muat(!!PERF.d);
   },
   /** Super Admin: lengkapi riwayat dari base data akhir bulan lama (spreadsheet Google, format sama dengan import). */
   riwayat() {
     const { esc, ic } = U;
     const m = U.modal({
       title: 'Riwayat Baki Debet bulan lalu', size: 'lg',
-      body: `<p class="muted">Lengkapi grafik Januari–Desember dengan <b>base data akhir bulan lama</b> (spreadsheet Google, format kolom sama dengan import Base Data). Data hanya <b>dibaca & dihitung per RM</b> — sheet Debitur <b>tidak diubah</b>. Bulan yang sudah punya posisi lebih baru tidak ditimpa.</p>
+      body: `<p class="muted">Lengkapi kolom bulan Januari–Desember dengan <b>base data akhir bulan lama</b> (spreadsheet Google, format kolom sama dengan import Base Data). Data hanya <b>dibaca & dihitung per RM</b> — sheet Debitur <b>tidak diubah</b>. Bulan yang sudah punya posisi lebih baru tidak ditimpa.</p>
         <div class="pf-rw"><label class="fld grow"><span>Link / ID spreadsheet base data lama</span><input id="pfRwUrl" placeholder="https://docs.google.com/spreadsheets/d/…/edit" autocomplete="off"></label>
         <label class="fld"><span>Nama sheet <small class="muted">(opsional)</small></span><input id="pfRwSheet" placeholder="sesuai pemetaan import" autocomplete="off"></label>
         <label class="fld"><span>Periode <small class="muted">(bila tanpa Tgl_Data)</small></span><input id="pfRwPer" type="month"></label></div>
@@ -373,43 +350,28 @@ Pages.performance = {
       if (!r.success) { q('#pfRwHasil').innerHTML = `<div class="alert alert-neg">${ic('alertc', 16)}<div>${esc(r.message)}</div></div>`; q('[data-x=simpan]').disabled = true; return; }
       const d = r.data;
       q('#pfRwHasil').innerHTML = `<p><b>${esc(d.nama)}</b> — ${U.num(d.baris)} baris terbaca.</p>
-        <div class="tbl-wrap"><table class="tbl sm"><thead><tr><th>Periode</th><th>Posisi data</th><th class="r">RM / PRM</th><th class="r">Total Baki Debet</th><th>Status</th></tr></thead><tbody>${d.ringkas.map((x) => `<tr><td>${esc(perfBulan(x.periode))}</td><td>${esc(U.tgl(x.tgl))}</td><td class="r tnum">${U.num(x.rm)}</td><td class="r tnum">${U.rp(x.bd)}</td><td>${x.lewati ? `<span class="pill pill-grey" title="Riwayat tersimpan sudah posisi ${esc(U.tgl(x.ada))}">Dilewati (sudah lebih baru)</span>` : simpan ? '<span class="pill pill-pos">Disimpan</span>' : x.ada ? `<span class="pill pill-warn">Mengganti posisi ${esc(U.tgl(x.ada))}</span>` : '<span class="pill pill-info">Baru</span>'}</td></tr>`).join('')}</tbody></table></div>
+        <div class="tbl-wrap"><table class="tbl sm"><thead><tr><th>Periode</th><th>Posisi data</th><th class="num">RM / PRM</th><th class="num">Total Baki Debet</th><th>Status</th></tr></thead><tbody>${d.ringkas.map((x) => `<tr><td>${esc(perfLbl(x.periode))}</td><td>${esc(perfTgl(x.tgl))}</td><td class="num tnum">${U.num(x.rm)}</td><td class="num tnum">${U.rpS(x.bd)}</td><td>${x.lewati ? `<span class="pill pill-grey" title="Riwayat tersimpan sudah posisi ${esc(perfTgl(x.ada))}">Dilewati (sudah lebih baru)</span>` : simpan ? '<span class="pill pill-pos">Disimpan</span>' : x.ada ? `<span class="pill pill-warn">Mengganti posisi ${esc(perfTgl(x.ada))}</span>` : '<span class="pill pill-info">Baru</span>'}</td></tr>`).join('')}</tbody></table></div>
         ${(d.peringatan || []).length ? `<div class="alert alert-warn mt">${ic('alertc', 16)}<div>${d.peringatan.map(esc).join('<br>')}</div></div>` : ''}`;
       q('[data-x=simpan]').disabled = simpan || !d.ringkas.some((x) => !x.lewati);
-      if (simpan) { U.toast(r.message, 'ok'); PERF.c.clear(); PerfData.muat(); }
+      if (simpan) { U.toast(r.message, 'ok'); PERF.t = 0; PerfData.muat(); }
     };
     q('[data-x=pindai]').onclick = () => jalan(false);
     q('[data-x=simpan]').onclick = () => jalan(true);
   },
   act: {
-    orang: (el) => Pages.performance.pindah({ k: el.value }),
-    tahun: (el) => Pages.performance.pindah({ tahun: el.value }),
-    periode: (el) => { if (/^\d{4}-\d{2}$/.test(el.value)) Pages.performance.pindah({ per: el.value }); },
-    isi: (el) => {
-      const P = Pages.performance, D = P.data();
-      if (!D) return;
-      const s = D.isian || {};
-      PERF.isi = PERF.isi || { pipe: s.pipe || 0, turun: s.turun || 0, cair: s.cair || 0, opt: s.opt || 0 };
-      PERF.isi[el.dataset.f] = P.baca(el.value);
-      P.pratinjau();
+    seg: (el) => { if (PERF.seg === el.dataset.seg) return; PERF.seg = el.dataset.seg; App.render({ tetap: true }); },
+    bln: (el) => {
+      const D = PERF.d, s = Pages.performance.bulan(D), p = el.dataset.p;
+      if (s.has(p)) s.delete(p); else s.add(p);
+      App.render({ tetap: true });
     },
-    batal: () => { PERF.isi = null; App.render({ tetap: true }); },
-    simpan: () => Pages.performance.simpan(),
-    pipeOto: async (el) => {
-      const D = Pages.performance.data();
-      el.disabled = true;
-      const r = await Api.call('performa.setel', { pipeOto: el.checked, k: D.k, periode: D.periode, tahun: D.tahun });
-      if (r.success) { PERF.c.clear(); PerfData.simpan({ k: D.k, tahun: D.tahun, periode: D.periode }, r.data); U.toast(r.message, 'ok'); App.render({ tetap: true }); }
-      else { el.checked = !el.checked; el.disabled = false; U.toast(r.message, 'err'); }
+    blnN: (el) => {
+      const D = PERF.d, n = Number(el.dataset.n), ada = D.kolom.filter((k) => k.t).map((k) => k.p), semua = D.kolom.map((k) => k.p);
+      PERF.bulan = new Set(n >= 99 ? semua : n ? (ada.length ? ada : semua).slice(-n) : []);
+      App.render({ tetap: true });
     },
+    isi: (el) => Pages.performance.isi(el.dataset.k),
     riwayat: () => Pages.performance.riwayat(),
-    skHari: (el) => {
-      PERF.skPilih = el.dataset.t;
-      const D = Pages.performance.data(), x = (D.skyline || []).find((y) => y[0] === PERF.skPilih), k = document.getElementById('pfSkyK');
-      document.querySelectorAll('#pfSky .sk.on').forEach((g) => g.classList.remove('on'));
-      el.classList.add('on');
-      if (k && x) k.innerHTML = `<b>${U.esc(U.tgl(x[0], true))}</b> — ${U.num(x[1])} debitur cair, ${U.esc(U.rp(x[2]))}`;
-    },
     muatUlang: () => { PERF.galat = ''; App.render({ tetap: true }); PerfData.muat(); }
   }
 };
