@@ -1,10 +1,81 @@
-# Panduan Instalasi FinSight v1.18.0
+# Panduan Instalasi FinSight v1.19.0
 
 Monitoring Portofolio Kredit & Penagihan — Google Apps Script (backend REST API) + frontend PWA (GitHub Pages / Vercel) + Cloudflare Worker (wajib sejak v1.12) & Turnstile (opsional, disarankan)
 
 ---
 
-## ⬆️ Upgrade ke v1.18.0 (dari v1.17.0)
+## ⬆️ Upgrade ke v1.19.0 (dari v1.18.0)
+
+Data debitur, sheet & kolom, akun, kata sandi, authenticator, token Fonnte, logo, URL `/exec`, **Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` tidak berubah.** Pengguna **tidak** perlu login ulang. **Tidak ada sheet, kolom, atau Properti skrip baru.** Fitur lain di luar butir di bawah tidak diubah.
+
+> **Belum memasang v1.17.0 / v1.18.0?** Langkah di bawah sudah mencakup semua perubahan sebelumnya. Bila v1.17 belum pernah dipasang, setelah deploy backend jalankan juga fungsi `siapkanJuklak` sekali (lihat *Riwayat v1.17*).
+
+**Masalah yang diperbaiki: "Server sibuk, coba lagi" saat import data & hapus Tanggal Base Data beruntun**
+
+Penyebabnya: Apps Script hanya mengizinkan **satu proses tulis dalam satu waktu** (kunci / *lock*). Hapus 1 tanggal dulu membaca **seluruh** sheet Debitur beserta rumusnya lalu **menulis ulang seluruh sisa sheet** sambil memegang kunci (±1,8 juta sel untuk 20 ribu baris — puluhan detik). Import memegang kunci sambil membaca spreadsheet sumber dan membangun ulang data. Klik berikutnya menunggu kunci > 30 detik → *Server sibuk*.
+
+| # | Bagian | Perubahan |
+|---|---|---|
+| 1 | **Hapus Tanggal Base Data — server** | Hanya **1 kolom** (`Tgl_Data`) yang dibaca; baris tanggal itu dihapus **per blok** (`deleteRows`, biasanya 1 blok per tanggal), tanpa menulis ulang sheet. Rumus di baris lain tetap ada dan referensinya ikut bergeser dengan benar. Kunci dipegang per "iris" ±6 detik lalu dilepas sebentar, sehingga simpan / import pengguna lain tidak tertahan. Data dibangun ulang **sekali** setelah semua selesai, **di luar** kunci. Baris yang sangat tersebar (> 300 blok) memakai cara lama sekali tulis. |
+| 2 | **Hapus banyak tanggal sekaligus** | Menu **Pengaturan → Import Data → Tanggal Base Data** kini punya **kotak centang** per tanggal, **Pilih semua riwayat**, dan tombol **Hapus n tanggal** → 1 konfirmasi, **1 permintaan**, data dibangun ulang 1 kali. Sistem menolak menghapus **semua** tanggal sekaligus (minimal 1 tersisa). |
+| 3 | **Klik Hapus beruntun** | Tidak pernah ada 2 penghapusan berjalan bersamaan: klik berikutnya tampil **Menunggu…** dan otomatis **digabung** ke permintaan berikutnya. Data dimuat ulang **sekali** setelah semua selesai. |
+| 4 | **Import** | Spreadsheet **sumber dibaca sebelum** kunci diambil; kunci hanya dipegang selama membaca-menulis database FinSight; data dibangun ulang **setelah** kunci dilepas. Kunci ditunggu hingga 60 detik (dulu 30). |
+| 5 | **Server sibuk → diulang otomatis** | Server mengirim kode `BUSY` (belum ada data yang ditulis, aman diulang). Hapus tanggal & Jalankan import **mengulang otomatis** hingga 5× (tampil *Server sedang memproses — mencoba lagi* / *Menunggu proses lain…*), sehingga pesan *Server sibuk* tidak lagi muncul dalam pemakaian normal. |
+| 6 | **Snapshot kolektibilitas (pemicu harian / awal bulan)** | Data dibaca & dibangun **di luar** kunci (dulu di dalam), sehingga tidak bertabrakan dengan import / hapus. |
+
+**Hasil ukur (simulasi Apps Script, 6 tanggal × 3.400 baris = 20.400 baris; sel sheet Debitur yang disentuh SELAMA kunci dipegang)**
+
+| Momen | v1.18.0 | v1.19.0 |
+|---|---|---|
+| Hapus 1 tanggal | 1.774.858 sel | **20.429 sel** (1 kolom) + 1× hapus blok |
+| Hapus 3 tanggal | 3.549.774 sel, 3 permintaan, data dibangun 3× | **17.029 sel, 1 permintaan, data dibangun 1×** |
+| Import 3.400 baris baru | 812.723 sel + bangun data **di dalam** kunci | **493.087 sel**, bangun data **di luar** kunci, sumber dibaca di luar kunci |
+| Pindah 27 menu & sub-halaman (mode demo, latensi 1 dtk) | 39–96 ms | 39–98 ms, 0 panggilan menunggu (tidak berubah) |
+
+> Waktu nyata di Google bergantung pada server Google. Sebagai gambaran, membaca/menulis ±1,8 juta sel memakan puluhan detik, sedangkan ±20 ribu sel + 1 hapus blok umumnya hanya beberapa detik.
+
+**Struktur database baru:** **tidak ada.**
+
+**A. Backend (Apps Script)** — berkas berubah: `Kode`, `Data`, `Migrasi` (berkas lain **tidak berubah**).
+
+1. Di PowerShell:
+   ```powershell
+   cd "…\finsight-backend\gas"
+   clasp.cmd push
+   ```
+   (Atau manual: ganti **seluruh isi** `Kode`, `Data`, `Migrasi` → Simpan; bila v1.18 belum dipasang, ganti juga `Juklak` & `Performa`.)
+2. **Deploy → Kelola deployment → ✏️ Edit → Versi: Versi baru → Deploy.** URL `/exec` tetap sama. Tidak perlu menjalankan fungsi apa pun.
+
+**B. Frontend (Vercel / GitHub Pages)** — berkas berubah: `index.html`, `sw.js`, `css/style.css`, `js/app.js`, `js/pages.js`, `js/demo.js`, `PANDUAN-INSTALASI.md`.
+
+1. Di PowerShell (folder repository frontend):
+   ```powershell
+   git add index.html sw.js css/style.css js/app.js js/auth.js js/pages.js js/juklak.js js/performa.js js/demo.js PANDUAN-INSTALASI.md
+   git commit -m "FinSight v1.19.0 - hapus tanggal & import tanpa server sibuk"
+   git push
+   ```
+   (Perintah ini juga mencakup berkas v1.17 & v1.18 — aman walau sudah pernah di-commit.)
+2. Tunggu Vercel **Ready** → buka **https://finsightbbjba.vercel.app/sw.js** harus tertulis `finsight-v1.19.0` → buka aplikasi → **Ctrl+Shift+R** → footer **v1.19.0**.
+
+> **Urutan: backend dulu, baru frontend.** Bila frontend tayang lebih dulu, hapus tetap berjalan satu per satu (antrean & ulang otomatis sudah aktif), hanya belum memakai cara hapus cepat dari server baru.
+
+**C. Cloudflare Worker** — **tidak berubah**.
+
+**D. Setelah upgrade (Super Admin)**
+
+| # | Tugas | Di mana |
+|---|---|---|
+| 1 | Hapus beberapa tanggal lama sekaligus | Pengaturan → Import Data → Tanggal Base Data → centang tanggal → **Hapus n tanggal** |
+| 2 | Coba klik **Hapus** beruntun pada 2–3 tanggal | Tanggal berikutnya tampil *Menunggu…* lalu ikut terhapus — tanpa *Server sibuk* |
+| 3 | Jalankan import seperti biasa | Pengaturan → Import Data → Pindai → Jalankan import |
+
+> **Catatan v1.19**
+> - Penghapusan baris memakai fitur hapus baris Google Sheets: **jumlah baris sheet Debitur ikut berkurang** (dulu baris kosong ditinggalkan di bawah). Rumus di baris lain tetap ada dan referensinya ikut bergeser dengan benar.
+> - Menghapus **sangat banyak** tanggal sekaligus (mis. ratusan ribu baris) dikerjakan bertahap otomatis: bila belum selesai dalam ±3 menit, aplikasi melanjutkan sendiri (tampil *Masih menghapus…*).
+> - **Uji otomatis backend** (repository backend): `node test/v119.test.js` → **29 lulus**; `node test/v118.test.js` → **44 lulus**; `node test/v117.test.js` → **69 lulus**; `node test/v116.test.js` → **67 lulus**; `node test/v115.test.js` → **37 lulus**; `node test/v114.test.js` → **47 lulus**; `node test/v113.test.js` → **48 lulus**; `node test/tahap-a.test.js` → **146 lulus**.
+
+<details>
+<summary><b>Riwayat: upgrade v1.18.0 (dari v1.17.0) — Proyeksi SME + Optimalisasi, SBP per bawahan, unggah Juklak RM/PRM/BBM</b></summary>
 
 Data debitur, sheet & kolom, akun, kata sandi, authenticator, token Fonnte, logo, URL `/exec`, **Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` tidak berubah.** Pengguna **tidak** perlu login ulang. **Tidak ada sheet, kolom, atau Properti skrip baru.** Fitur lain di luar 2 butir di bawah tidak diubah.
 
@@ -66,6 +137,8 @@ Data debitur, sheet & kolom, akun, kata sandi, authenticator, token Fonnte, logo
 > - Isian yang sudah tersimpan tidak berubah; hanya **hasil** Proyeksi SME yang dihitung ulang dengan rumus baru (Optimalisasi ditambahkan).
 > - PRM / ARM tanpa NPP terdaftar di menu Pengguna (mis. NPP di base data yang belum punya akun) tidak bisa menjadi bawahan siapa pun, sehingga hanya terlihat oleh Super Admin di tab SBP.
 > - **Uji otomatis backend** (repository backend): `node test/v118.test.js` → **44 lulus**; `node test/v117.test.js` → **69 lulus**; `node test/v116.test.js` → **67 lulus**; `node test/v115.test.js` → **37 lulus**; `node test/v114.test.js` → **47 lulus**; `node test/v113.test.js` → **48 lulus**; `node test/tahap-a.test.js` → **146 lulus**.
+
+</details>
 
 <details>
 <summary><b>Riwayat: upgrade v1.17.0 (dari v1.16.0) — Juklak siap saji, responsif, Performance Movement SME / SBP</b></summary>

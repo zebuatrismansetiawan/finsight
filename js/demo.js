@@ -662,12 +662,16 @@ window.DemoAPI = (() => {
         return ok({ ver: verU(u), lver, sver, t: Date.now() });
       }
       case 'data.debitur': { const D = dsUntuk(u, d.tgl); return ok(d.ver && d.ver === D.ver ? { ver: D.ver, notModified: true } : { ver: D.ver, ds: D, produk: produkU(u) }); }
-      case 'data.tanggal.hapus': {                                 // v1.7: Super Admin hapus 1 tanggal base data
-        const t = String(d.tgl || ''), L = tglList();
-        if (!L.includes(t)) return fail('Tidak ada baris dengan tanggal ' + t + '.');
-        if (L.length < 2) return fail('Tanggal terakhir tidak dapat dihapus di mode demo.', 'VALIDATION');
-        const n = ds(t).n; hapusTgl.add(t); ver = String(Date.now());
-        return ok({ dihapus: n, ver }, n + ' baris base data tanggal ' + t + ' dihapus.');
+      case 'data.tanggal.hapus': {                                 // v1.7: Super Admin hapus 1 tanggal base data — v1.19: banyak tanggal sekaligus
+        const L = tglList(), banyak = Array.isArray(d.tgls), minta = [...new Set((banyak ? d.tgls : [d.tgl]).map(String))];
+        const ada = minta.filter((t) => L.includes(t));
+        if (!ada.length) { if (d.lanjut) return ok({ dihapus: 0, per: {}, ver, tgls: L.map((t) => ({ t, n: ds(t).n })), lanjut: false }, 'Selesai.'); return fail(minta.length === 1 ? 'Tidak ada baris dengan tanggal ' + minta[0] + '.' : 'Tidak ada baris dengan tanggal yang dipilih.'); }
+        if (L.length - ada.length < 1) return fail(banyak ? 'Sisakan minimal 1 tanggal base data — semua tanggal tidak boleh dihapus sekaligus.' : 'Tanggal terakhir tidak dapat dihapus di mode demo.', 'VALIDATION');
+        const per = {}; let n = 0;
+        ada.forEach((t) => { per[t] = ds(t).n; n += per[t]; hapusTgl.add(t); });
+        ver = String(Date.now());
+        const sisa = tglList().map((t) => ({ t, n: ds(t).n }));
+        return ok({ dihapus: n, per, ver, tgls: sisa, lanjut: false, iris: 1 }, ada.length === 1 ? n + ' baris base data tanggal ' + ada[0] + ' dihapus.' : n + ' baris base data ' + ada.length + ' tanggal dihapus.');
       }
       // ----- v1.5
       case 'debitur.hp': {

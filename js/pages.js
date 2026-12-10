@@ -1629,6 +1629,16 @@ Pages.pengguna = {
 // ============================================================================
 //  PENGATURAN
 // ============================================================================
+/**
+ * v1.19 (gas-scale-turbo2) — hapus Tanggal Base Data tanpa "Server sibuk":
+ *  - antrean: hanya 1 permintaan berjalan; klik Hapus berikutnya menunggu lalu DIGABUNG jadi 1 permintaan,
+ *  - pilih banyak tanggal → 1 permintaan (server menghapus semuanya & membangun dataset sekali),
+ *  - server sibuk (BUSY) → diulang otomatis; data dimuat ulang sekali setelah semua selesai.
+ */
+const TGLH = { pilih: new Set(), antre: [], proses: new Set(), jalan: false, status: '' };
+const jedaMs = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const srvSibuk = (r) => !!r && !r.success && (r.code === 'BUSY' || /sibuk|sedang ada proses lain/i.test(r.message || ''));
+
 Pages.pengaturan = {
   judul: 'Pengaturan',
   render() {
@@ -2015,12 +2025,69 @@ Pages.pengaturan = {
   kartuTgl() {
     const { esc, ic } = U;
     const L = (S.ds && S.ds.tgls) || [], ada = S.ds && S.ds.kolom && S.ds.kolom.tg;
+    TGLH.pilih.forEach((t) => { if (!L.some((x) => x.t === t)) TGLH.pilih.delete(t); });
+    const bisa = L.length > 1, nP = TGLH.pilih.size, sibukT = TGLH.jalan || TGLH.antre.length;
+    const habis = nP && nP + [...TGLH.proses].concat(TGLH.antre).filter((t) => !TGLH.pilih.has(t)).length >= L.length;   // semua tanggal terpilih
+    const aksi = (x) => TGLH.proses.has(x.t) ? '<span class="tgl-st"><span class="spin"></span> Menghapus…</span>'
+      : TGLH.antre.includes(x.t) ? `<span class="tgl-st muted">${ic('clock', 13)} Menunggu…</span>`
+      : bisa ? `<button class="btn btn-sm btn-ghost" data-act="tglHapus" data-v="${esc(x.t)}">${ic('trash', 14)} Hapus</button>` : '<span class="muted sm">—</span>';
+    const bar = bisa ? `<div class="tgl-bar${nP ? ' on' : ''}">
+        <label class="chk"><input type="checkbox" data-act="tglPilihSemua" ${nP && nP === L.length - 1 && !TGLH.pilih.has(L[0].t) ? 'checked' : ''}><span>Pilih semua riwayat</span></label>
+        <span class="muted sm">${nP ? `<b>${U.num(nP)}</b> tanggal dipilih` : 'Centang beberapa tanggal untuk dihapus sekaligus (lebih cepat).'}</span>
+        ${nP ? `<button class="btn-link" data-act="tglBatalPilih">Batal</button><button class="btn btn-sm btn-danger" data-act="tglHapusPilih" ${habis ? 'disabled title="Sisakan minimal 1 tanggal"' : ''}>${ic('trash', 14)} Hapus ${U.num(nP)} tanggal</button>` : ''}
+        ${sibukT && TGLH.status ? `<span class="tgl-st info">${esc(TGLH.status)}</span>` : ''}</div>` : '';
     return `<div class="card pad-l" id="tglCard"><h3>${ic('calendar', 18)} Tanggal Base Data (posisi data)</h3>
       <p class="muted">Petakan <b>Tanggal Base Data</b> pada <b>Atur kolom</b> di atas (format apa pun dikenali: <code>25/11/2026</code>, <code>2026-11-25</code>, <code>20261125</code>, <code>25 Nov 2026</code>, tanggal Excel). Satu rekening disimpan per tanggal, sehingga Dashboard, Kualitas Kredit, Daftar Debitur & Penagihan otomatis menampilkan <b>tanggal terbaru</b> dan bisa difilter ke tanggal lain. Baris lama tanpa tanggal otomatis diberi tanggal pada import bertanggal pertama.</p>
-      ${L.length ? `<div class="tbl-wrap"><table class="tbl sm"><thead><tr><th>Tanggal base data</th><th class="num">Baris</th><th class="c">Status</th><th class="c">Aksi</th></tr></thead><tbody>
-        ${L.slice(0, 60).map((x, i) => `<tr><td><b class="tnum">${esc(U.tgl(x.t, true))}</b></td><td class="num tnum">${U.num(x.n)}</td><td class="c">${i === 0 ? '<span class="pill pill-pos">Terbaru (bawaan)</span>' : '<span class="pill pill-grey">Riwayat</span>'}</td>
-          <td class="c">${L.length > 1 ? `<button class="btn btn-sm btn-ghost" data-act="tglHapus" data-v="${esc(x.t)}">${ic('trash', 14)} Hapus</button>` : '<span class="muted sm">—</span>'}</td></tr>`).join('')}
+      ${L.length ? `${bar}<div class="tbl-wrap"><table class="tbl sm"><thead><tr>${bisa ? '<th class="w1"></th>' : ''}<th>Tanggal base data</th><th class="num">Baris</th><th class="c">Status</th><th class="c">Aksi</th></tr></thead><tbody>
+        ${L.slice(0, 60).map((x, i) => `<tr class="${TGLH.proses.has(x.t) ? 'row-off' : TGLH.pilih.has(x.t) ? 'row-sel' : ''}">${bisa ? `<td class="w1"><input type="checkbox" data-act="tglPilih" data-v="${esc(x.t)}" ${TGLH.pilih.has(x.t) ? 'checked' : ''} ${TGLH.proses.has(x.t) || TGLH.antre.includes(x.t) ? 'disabled' : ''} aria-label="Pilih ${esc(U.tgl(x.t, true))}"></td>` : ''}<td><b class="tnum">${esc(U.tgl(x.t, true))}</b></td><td class="num tnum">${U.num(x.n)}</td><td class="c">${i === 0 ? '<span class="pill pill-pos">Terbaru (bawaan)</span>' : '<span class="pill pill-grey">Riwayat</span>'}</td>
+          <td class="c">${aksi(x)}</td></tr>`).join('')}
       </tbody></table></div>${L.length > 60 ? `<p class="muted sm">Menampilkan 60 dari ${U.num(L.length)} tanggal.</p>` : ''}` : `<div class="src-st">${ic('info', 18)}<div><b>${ada ? 'Kolom Tgl_Data ada, belum berisi tanggal' : 'Belum ada Tanggal Base Data'}</b><small>Semua data saat ini tampil sebagai satu posisi (tanggal hari ini).</small></div></div>`}</div>`;
+  },
+  /** v1.19: perbarui kartu tanggal saja (tanpa menggambar ulang seluruh halaman Pengaturan). */
+  segarTgl() {
+    const el = document.getElementById('tglCard');
+    if (el && App.halaman === 'pengaturan') { const t = document.createElement('div'); t.innerHTML = this.kartuTgl(); el.replaceWith(t.firstElementChild); }
+  },
+  /** v1.19: masukkan tanggal ke antrean hapus & jalankan (1 permintaan berjalan, sisanya digabung). */
+  tglAntre(L) {
+    const D = (S.ds && S.ds.tgls) || [];
+    const calon = L.filter((t) => !TGLH.proses.has(t) && !TGLH.antre.includes(t));
+    if (!calon.length) return;
+    if ([...TGLH.proses].length + TGLH.antre.length + calon.length >= D.length) return U.toast('Sisakan minimal 1 tanggal base data.', 'warn');
+    TGLH.antre.push(...calon);
+    calon.forEach((t) => TGLH.pilih.delete(t));
+    this.segarTgl();
+    this.tglJalankan();
+  },
+  async tglJalankan() {
+    if (TGLH.jalan) return;                                      // permintaan berikutnya menunggu yang sedang berjalan
+    TGLH.jalan = true;
+    let total = 0, gagal = '';
+    const baru = Api.serverMin('1.19.0');
+    while (TGLH.antre.length) {
+      const L = baru ? TGLH.antre.splice(0) : TGLH.antre.splice(0, 1);       // server lama: satu per satu
+      L.forEach((t) => TGLH.proses.add(t));
+      TGLH.status = L.length > 1 ? `Menghapus ${L.length} tanggal…` : 'Menghapus…';
+      this.segarTgl();
+      let coba = 0, lanjut = false, r;
+      for (;;) {
+        r = await Api.call('data.tanggal.hapus', baru ? { tgls: L, lanjut } : { tgl: L[0] }, { timeout: 300000 });
+        if (srvSibuk(r) && coba < 5) { coba++; TGLH.status = `Server sedang memproses — mencoba lagi (${coba}/5)…`; this.segarTgl(); await jedaMs(2000 * coba); continue; }
+        if (r.success && r.data && r.data.lanjut) { lanjut = true; total += r.data.dihapus || 0; TGLH.status = `Masih menghapus… ${U.num(total)} baris`; this.segarTgl(); continue; }
+        break;
+      }
+      L.forEach((t) => TGLH.proses.delete(t));
+      if (!r.success) { gagal = r.message || 'Gagal menghapus.'; TGLH.antre.length = 0; break; }
+      total += r.data.dihapus || 0;
+      if (L.includes(S.tglPilih)) S.tglPilih = '';
+      if (S.ds && Array.isArray(r.data.tgls) && r.data.tgls.length) S.ds.tgls = r.data.tgls;    // daftar langsung diperbarui
+      this.segarTgl();
+    }
+    TGLH.jalan = false; TGLH.status = '';
+    if (gagal) U.toast(gagal, 'err', 7000);
+    if (total) U.toast(`${U.num(total)} baris base data dihapus.`, 'ok');
+    this.segarTgl();
+    if (total) { await App.muatData(false); if (App.halaman === 'pengaturan') App.render({ tetap: true }); }
   },
   impPayload() {
     const I = this.impState();
@@ -2044,6 +2111,12 @@ Pages.pengaturan = {
     el.disabled = true; const l = el.innerHTML; el.innerHTML = '<span class="spin"></span> Memproses…';
     const timpa = document.getElementById('impTimpa').checked;
     let r = await Api.call('import.run', { sumber: d.sumber, sheets: d.sheets, profil: d.profil, dryRun, timpa }, { timeout: 300000 });
+    // v1.19: server sibuk (proses lain sedang menulis) → belum ada yang ditulis, aman diulang otomatis
+    for (let coba = 1; !dryRun && srvSibuk(r) && coba <= 5; coba++) {
+      el.innerHTML = `<span class="spin"></span> Menunggu proses lain… (${coba}/5)`;
+      await jedaMs(3000 * coba);
+      r = await Api.call('import.run', { sumber: d.sumber, sheets: d.sheets, profil: d.profil, dryRun, timpa }, { timeout: 300000 });
+    }
     // v1.8: server kehabisan waktu/memori → ulangi otomatis per profil (aman diulang: impor idempoten)
     if (!r.success && ['TIMEOUT', 'MEMORY', 'UPSTREAM', 'NET'].includes(r.code) && aktif.length > 1) {
       el.innerHTML = '<span class="spin"></span> Memproses per bagian…';
@@ -2062,7 +2135,8 @@ Pages.pengaturan = {
     let pesan = '';
     for (let i = 0; i < aktif.length; i++) {
       const profil = d.profil.map((p) => Object.assign({}, p, { aktif: p.jenis === 'nama' ? p.aktif : p === aktif[i] }));   // v1.11: Full Name aktif di tiap bagian
-      const r = await Api.call('import.run', { sumber: d.sumber, sheets: i === 0 ? d.sheets : {}, profil, dryRun, timpa }, { timeout: 300000 });
+      let r = await Api.call('import.run', { sumber: d.sumber, sheets: i === 0 ? d.sheets : {}, profil, dryRun, timpa }, { timeout: 300000 });
+      for (let coba = 1; !dryRun && srvSibuk(r) && coba <= 5; coba++) { await jedaMs(3000 * coba); r = await Api.call('import.run', { sumber: d.sumber, sheets: i === 0 ? d.sheets : {}, profil, dryRun, timpa }, { timeout: 300000 }); }   // v1.19
       if (!r.success) return Object.assign({}, r, { message: (i ? 'Bagian ' + (i + 1) + ' dari ' + aktif.length + ': ' : '') + r.message });
       gabung.sumber = gabung.sumber || r.data.sumber;
       Object.assign(gabung.laporan, r.data.laporan || {});
@@ -2073,16 +2147,25 @@ Pages.pengaturan = {
   },
   act: {
     tab: (el) => { S.f.set.tab = el.dataset.v; App.render(); },
-    tglHapus: async (el) => {                         // v1.7: hapus 1 tanggal base data
+    tglHapus: async (el) => {                         // v1.7: hapus 1 tanggal base data — v1.19: lewat antrean
       const t = el.dataset.v;
-      if (!await U.konfirmasi({ title: 'Hapus tanggal base data?', body: `Semua baris sheet Debitur bertanggal <b>${U.esc(U.tgl(t, true))}</b> akan dihapus permanen dari database. Tanggal lain tidak berubah.`, ok: 'Hapus', bahaya: true })) return;
-      el.disabled = true;
-      const r = await Api.call('data.tanggal.hapus', { tgl: t }, { timeout: 180000 });
-      if (!r.success) { el.disabled = false; return U.toast(r.message, 'err', 6000); }
-      U.toast(r.message, 'ok');
-      if (S.tglPilih === t) S.tglPilih = '';
-      await App.muatData(false);
-      App.render({ tetap: true });
+      if (!await U.konfirmasi({ title: 'Hapus tanggal base data?', body: `Semua baris sheet Debitur bertanggal <b>${U.esc(U.tgl(t, true))}</b> akan dihapus permanen dari database. Tanggal lain tidak berubah.${TGLH.jalan ? '<br><br>Penghapusan lain sedang berjalan — tanggal ini akan menyusul otomatis.' : ''}`, ok: 'Hapus', bahaya: true })) return;
+      Pages.pengaturan.tglAntre([t]);
+    },
+    tglPilih: (el) => { if (el.checked) TGLH.pilih.add(el.dataset.v); else TGLH.pilih.delete(el.dataset.v); Pages.pengaturan.segarTgl(); },
+    tglPilihSemua: (el) => {
+      const L = (S.ds && S.ds.tgls) || [];
+      TGLH.pilih.clear();
+      if (el.checked) L.slice(1).forEach((x) => { if (!TGLH.proses.has(x.t) && !TGLH.antre.includes(x.t)) TGLH.pilih.add(x.t); });   // semua kecuali tanggal terbaru
+      Pages.pengaturan.segarTgl();
+    },
+    tglBatalPilih: () => { TGLH.pilih.clear(); Pages.pengaturan.segarTgl(); },
+    tglHapusPilih: async () => {
+      const L = [...TGLH.pilih].sort().reverse();
+      if (!L.length) return;
+      const daftar = L.slice(0, 8).map((t) => '<b>' + U.esc(U.tgl(t, true)) + '</b>').join(', ') + (L.length > 8 ? ', …' : '');
+      if (!await U.konfirmasi({ title: `Hapus ${L.length} tanggal base data?`, body: `Semua baris sheet Debitur bertanggal ${daftar} akan dihapus permanen dari database dalam 1 proses. Tanggal lain tidak berubah.`, ok: `Hapus ${L.length} tanggal`, bahaya: true })) return;
+      Pages.pengaturan.tglAntre(L);
     },
     pmiNama: (el) => { const L = Pages.pengaturan.pmi; L[+el.dataset.i].nama = el.value; const b = document.querySelector('[data-act="pmiSimpan"]'); if (b) b.disabled = false; },
     pmiTambah: () => { (Pages.pengaturan.pmi || (Pages.pengaturan.pmi = UI.daftarPt().map((n) => ({ nama: n, lama: n })))).push({ nama: '', lama: '' }); App.render({ tetap: true }); setTimeout(() => { const x = document.querySelectorAll('.pmi-row input'); if (x.length) x[x.length - 1].focus(); }, 30); },

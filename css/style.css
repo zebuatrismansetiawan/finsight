@@ -1530,3 +1530,11 @@ a.kpi-link:hover .kpi-go { transform: translateX(3px); background: color-mix(in 
   .pv-t .pv-nm { min-width: 140px; max-width: 160px; }
   .pv-m-g, .pv-m-h { grid-template-columns: 1fr; }
 }
+
+/* v1.19 — Tanggal Base Data: pilih banyak & antrean hapus */
+.tgl-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; margin: 4px 0 10px; padding: 8px 12px; border-radius: 12px; background: var(--soft2); border: 1px solid var(--bd); }
+.tgl-bar.on { background: #FFF7FA; border-color: #FBCFE8; }
+.tgl-bar .btn-danger { margin-left: auto; }
+.tgl-st { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.tgl-st.info { color: var(--info); }
+@media (max-width: 767px) { .tgl-bar .btn-danger { margin-left: 0; width: 100%; justify-content: center; } }
