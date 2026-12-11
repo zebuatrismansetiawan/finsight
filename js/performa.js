@@ -18,6 +18,8 @@
      tanpa isian disembunyikan — bisa ditampilkan lagi; total tetap mencakup semua.
    - v1.22 (gas-scale-turbo): rincian ▲ / ▼ diambil saat kursor / jari mendekat (niat), klik berbagi proses yang
      sama & hasil disimpan per sesi; server menyajikan dari cache (0 bacaan sheet). Header tabel rata tengah.
+   - v1.23: grafik Pergerakan Total Baki Debet diawali Desember tahun lalu (Dec 25 … Dec 26); kalimat petunjuk
+     isian & catatan rumus di bawah tabel Movement dihilangkan.
    ========================================================================== */
 'use strict';
 
@@ -139,7 +141,15 @@ Pages.performance = {
   titik(D, S) {
     const kini = D.tgl.slice(0, 4) === D.tahun ? Number(D.per.slice(5, 7)) - 1 : -1;
     const tAkhir = {}; D.kolom.forEach((k) => { tAkhir[k.p] = k.t; });
-    return S.grafik.map((v, i) => { const p = D.tahun + '-' + String(i + 1).padStart(2, '0'); return { p, v, kini: i === kini, t: i === kini ? D.tgl : tAkhir[p] || '' }; });
+    const B = S.grafik.map((v, i) => { const p = D.tahun + '-' + String(i + 1).padStart(2, '0'); return { p, v, kini: i === kini, t: i === kini ? D.tgl : tAkhir[p] || '' }; });
+    // v1.23: titik Desember tahun lalu (mis. Dec 25) di depan — nilainya = total kolom Dec 25 tabel Movement
+    // (riwayat akhir bulan dari database; kosong bila belum ada). Server lama tanpa kolom itu → 12 titik seperti dulu.
+    const pL = (Number(D.tahun) - 1) + '-12', iL = D.kolom.findIndex((k) => k.p === pL);
+    if (iL > -1) {
+      const v = S.total && Array.isArray(S.total.bd) ? S.total.bd[iL] : null;
+      B.unshift({ p: pL, v: v === undefined ? null : v, kini: false, t: tAkhir[pL] || '', lalu: true });
+    }
+    return B;
   },
   grafik(D, S) {
     const { esc, ic } = U;
@@ -147,7 +157,8 @@ Pages.performance = {
     const iK = B.findIndex((b) => b.kini), kini = iK > -1 ? B[iK].v : (ada.length ? ada[ada.length - 1].v : 0);
     const dasar = S.total.dasar, ubah = !D.dasar.kini && dasar ? (kini - dasar) / dasar * 100 : null;
     const judul = D.semua ? `Pergerakan Total Baki Debet ${PERF.seg} ${D.tahun}` : `Pergerakan Baki Debet ${D.tahun}`;
-    const sub = D.semua ? `Total ${S.rows.length} ${PERF.seg === 'SBP' ? 'PRM / ARM' : 'RM'}${S.bawahan ? ' bawahan Anda' : ''} • posisi akhir bulan Januari–Desember, ${esc(perfLbl(D.per))} = posisi terkini ${esc(perfTgl(D.tgl))}.` : `${esc(S.rows[0].nama)} • posisi akhir bulan Januari–Desember, ${esc(perfLbl(D.per))} = posisi terkini ${esc(perfTgl(D.tgl))}.`;
+    const rentang = B[0] && B[0].lalu ? `${esc(perfLbl(B[0].p))} – ${esc(perfLbl(B[B.length - 1].p))}` : 'Januari–Desember';   // v1.23: Dec 25 – Dec 26
+    const sub = D.semua ? `Total ${S.rows.length} ${PERF.seg === 'SBP' ? 'PRM / ARM' : 'RM'}${S.bawahan ? ' bawahan Anda' : ''} • posisi akhir bulan ${rentang}, ${esc(perfLbl(D.per))} = posisi terkini ${esc(perfTgl(D.tgl))}.` : `${esc(S.rows[0].nama)} • posisi akhir bulan ${rentang}, ${esc(perfLbl(D.per))} = posisi terkini ${esc(perfTgl(D.tgl))}.`;
     return `<section class="card pf-grf"><div class="card-h pad"><div><h3>${ic('up', 18, 'pink')} ${esc(judul)}</h3><p>${sub}</p></div>
       <div class="pf-angka"><b class="tnum">${U.rpS(kini)}</b>${ubah === null ? '' : `<span class="pill ${ubah >= 0 ? 'pill-pos' : 'pill-neg'}" title="${esc(perfTgl(D.tgl))} dibanding ${esc(perfLbl(D.dasar.p))}">${ubah >= 0 ? '▲' : '▼'} ${perfS(Math.abs(kini - dasar))} (${U.dec(Math.abs(ubah), 1)}%) vs ${esc(perfLbl(D.dasar.p))}</span>`}</div></div>
       <div class="pf-lg"><span><i class="pf-lg-a"></i>Baki Debet akhir bulan</span><span><i class="pv-lg-k"></i>Posisi terkini (${esc(perfTgl(D.tgl))})</span></div>
@@ -163,10 +174,12 @@ Pages.performance = {
     const pad = (hi - lo) * 0.12;
     lo = Math.max(0, lo - pad); hi = hi + pad;
     const st = perfLangkah(hi - lo), y0 = Math.floor(lo / st) * st, y1 = Math.ceil(hi / st) * st;
-    const x = (i) => L + (W - L - R) * (i / 11), y = (v) => T + (H - T - Bw) * (1 - (v - y0) / (y1 - y0 || 1));
+    const nX = Math.max(1, B.length - 1);                               // v1.23: 12 atau 13 titik (Dec tahun lalu)
+    const x = (i) => L + (W - L - R) * (i / nX), y = (v) => T + (H - T - Bw) * (1 - (v - y0) / (y1 - y0 || 1));
+    const lbl = (b, i) => (B.length > 12 ? perfLbl(b.p) : PERF_BLN[i]);   // 13 titik → "Dec 25, Jan 26 … Dec 26"
     let g = '';
     for (let v = y0; v <= y1 + st / 2; v += st) g += `<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" class="pf-grid"/><text x="${L - 10}" y="${(y(v) + 4).toFixed(1)}" class="pf-tick" text-anchor="end">${U.esc(perfS(v))}</text>`;
-    B.forEach((b, i) => { if (!sempit || i % 2 === 0 || b.kini) g += `<text x="${x(i).toFixed(1)}" y="${H - 8}" class="pf-tick${b.kini ? ' pv-tk' : ''}" text-anchor="middle">${PERF_BLN[i]}</text>`; });
+    B.forEach((b, i) => { if (!sempit || i % 2 === 0 || b.kini) g += `<text x="${x(i).toFixed(1)}" y="${H - 8}" class="pf-tick${b.kini ? ' pv-tk' : ''}" text-anchor="middle">${U.esc(lbl(b, i))}</text>`; });
     const seg = []; let cur = [];
     B.forEach((b, i) => { if (b.v === null) { if (cur.length) seg.push(cur); cur = []; } else cur.push([x(i), y(b.v)]); });
     if (cur.length) seg.push(cur);
@@ -200,7 +213,8 @@ Pages.performance = {
       const sembunyi = () => { tt.hidden = true; kur.setAttribute('visibility', 'hidden'); akt.setAttribute('visibility', 'hidden'); };
       const gerak = (e) => {
         const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) / r.width * W;
-        let i = Math.max(0, Math.min(11, Math.round((px - L) / ((W - L - R) / 11))));
+        const nX = Math.max(1, B.length - 1);                           // v1.23: 12 / 13 titik
+        let i = Math.max(0, Math.min(nX, Math.round((px - L) / ((W - L - R) / nX))));
         if (B[i].v === null) {
           let best = -1;
           B.forEach((b, j) => { if (b.v !== null && (best < 0 || Math.abs(j - i) < Math.abs(best - i))) best = j; });
@@ -280,8 +294,6 @@ Pages.performance = {
         <td class="num pv-kini"><b>${U.rpS(T.kini)}</b>${delta(T.kini, D.dasar.kini ? null : T.dasar, '*', 'kini')}</td>
         ${kolIsi.map(([f]) => `<td class="num"><b>${U.rpS(T[f])}</b></td>`).join('')}
         <td class="num pv-proy"><b>${U.rpS(T.proy)}</b></td><td class="num">${sel(T.sel)}</td></tr></tfoot>` : '';
-    const dasarL = D.dasar.kini ? 'BD terkini' : 'BD ' + perfLbl(D.dasar.p);
-    const rumus = sbp ? `${dasarL} + Pipeline − Angsuran` : `${dasarL} + Pipeline − Angsuran − Penurunan + Pencairan Eksisting + Optimalisasi`;
     return `<section class="card pv-mv"><div class="card-h pad"><div><h3>${ic('list', 18, 'pink')} Movement ${sbp ? 'PRM / ARM SBP' : 'RM SME'}</h3><p>${S.bawahan ? 'PRM / ARM bawahan Anda' : D.semua ? 'Semua ' + (sbp ? 'PRM / ARM' : 'RM') + ' di database' : 'Performance Anda'} • nominal dalam Rp (Jt / M) • ▲ / ▼ = naik / turun dibanding bulan sebelumnya.</p></div></div>
       <div class="pv-bln"><span class="lbl">${ic('calendar', 13)} Bulan</span><div class="pv-chips">${chips}</div>
         <div class="pv-bln-a"><button type="button" class="btn-link" data-act="blnN" data-n="3">3 terakhir</button><button type="button" class="btn-link" data-act="blnN" data-n="99">Semua</button><button type="button" class="btn-link" data-act="blnN" data-n="0">Ciutkan</button></div></div>
@@ -291,7 +303,7 @@ Pages.performance = {
           <tr>${K.map((k) => `<th class="num" title="${k.t ? 'Posisi ' + esc(perfTgl(k.t)) : 'Belum ada data'}">${esc(perfLbl(k.p))}</th>`).join('')}<th class="num pv-kini">${esc(perfTgl(D.tgl))}</th></tr></thead>
         <tbody>${rows.length ? rows.map(baris).join('') : `<tr><td class="pv-nm muted" colspan="${K.length + kolIsi.length + 4}">Semua ${sbp ? 'PRM / ARM' : 'RM'} di sini ber-Baki Debet 0.</td></tr>`}</tbody>${total}</table></div>
       ${nBd0 ? `<div class="pv-bd0">${ic(PERF.bd0 ? 'eye' : 'eyeoff', 14)}<span>${PERF.bd0 ? `Menampilkan <b>${U.num(nBd0)}</b> baris Baki Debet 0.` : `<b>${U.num(nBd0)}</b> ${sbp ? 'PRM / ARM' : 'RM'} dengan Baki Debet 0 (terkini & ${esc(perfLbl(D.dasar.p))}) tanpa isian disembunyikan.`}${S.rows.length > 1 && D.semua ? ' Total tetap mencakup semua.' : ''}</span><button type="button" class="btn-link" data-act="bd0">${PERF.bd0 ? 'Sembunyikan' : 'Tampilkan'}</button></div>` : ''}
-      <p class="pv-ket muted">${ic('info', 13)} <span><b>Proyeksi BD</b> = ${esc(rumus)}. <b>Proyeksi Vs Baki Debet</b> = Proyeksi BD − ${esc(dasarL)}.${Array.isArray(D.rinci) && D.rinci.length > 1 ? ' Klik angka <b>▲ / ▼</b> untuk melihat debitur yang naik / turun.' : ''} Isian berlaku untuk periode <b>${esc(perfLbl(D.per))}</b>${S.rows.some((r) => r.ubah) ? ' — ketuk angka atau ikon pensil untuk mengisi' : ''}.</span></p></section>`;
+    </section>`;                                                         // v1.23: tanpa catatan rumus Proyeksi BD di bawah tabel (SME & SBP)
   },
   // ---------------------------------------------------------------- v1.21: rincian ▲ / ▼ per debitur
   /** Kolom p ('yyyy-MM' / 'kini') bisa dirinci? Butuh posisi per rekening bulan itu & bulan sebelumnya. */
@@ -405,8 +417,7 @@ Pages.performance = {
       body: `<div class="pv-m-o"><span class="avatar" style="--c:${sbp ? '#7C3AED' : '#DB2777'}">${esc(U.inisial(r.nama))}</span><div><b>${esc(r.nama)}</b><small class="muted">${r.np ? 'NPP ' + esc(r.np) + ' • ' : ''}${sbp ? 'PRM / ARM · SBP' : 'RM · SME'}</small></div></div>
         <div class="pv-m-d"><span>${esc(dasarL)}</span><b class="tnum">${U.rp(r.dasar)}</b></div>
         <div class="pv-m-g">${F.map(fld).join('')}${sbp ? `<div class="fld pf-in"><span>${ic('calclock', 14)} Angsuran</span><div class="pv-ro tnum">${U.rp(r.an)}</div><small class="muted">Otomatis dari kolom Angsuran database</small></div>` : ''}</div>
-        <div class="pv-m-h" id="pvHasil"></div>
-        <p class="muted pv-m-k">Ketik dalam Rupiah penuh — titik pemisah ribuan muncul otomatis (contoh 7.500.000.000 = Rp. 7,5 M).</p>`,
+        <div class="pv-m-h" id="pvHasil"></div>`,                                                    // v1.23: tanpa kalimat petunjuk "Ketik dalam Rupiah penuh …"
       footer: `<button class="btn btn-secondary" data-x="batal">Batal</button><button class="btn btn-primary" data-x="simpan">${ic('check', 16)} Simpan</button>`
     });
     const q = (s) => m.el.querySelector(s), inp = [...m.el.querySelectorAll('input[data-f]')];

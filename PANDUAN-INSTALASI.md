@@ -1,10 +1,50 @@
-# Panduan Instalasi FinSight v1.22.0
+# Panduan Instalasi FinSight v1.23.0
 
 Monitoring Portofolio Kredit & Penagihan — Google Apps Script (backend REST API) + frontend PWA (GitHub Pages / Vercel) + Cloudflare Worker (wajib sejak v1.12) & Turnstile (opsional, disarankan)
 
 ---
 
-## ⬆️ Upgrade ke v1.22.0 (dari v1.21.0)
+## ⬆️ Upgrade ke v1.23.0 (dari v1.22.0)
+
+**Hanya frontend.** Backend Apps Script, database, Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` **tidak berubah** — tidak perlu `clasp push` maupun deploy versi baru. Pengguna **tidak** perlu login ulang. Fitur lain di luar butir di bawah tidak diubah.
+
+> **Belum memasang v1.22.0?** Pasang backend v1.22.0 lebih dulu (lihat *Riwayat v1.22* di bawah) — titik Dec 25 di grafik memakai kolom Dec 25 dari backend v1.22. Dengan backend lebih lama, grafik tetap 12 bulan seperti dulu.
+
+| # | Bagian | Perubahan |
+|---|---|---|
+| 1 | **Performance — jendela Isian** (SME & SBP) | Kalimat *"Ketik dalam Rupiah penuh — titik pemisah ribuan muncul otomatis (contoh 7.500.000.000 = Rp. 7,5 M)"* dihilangkan. Titik pemisah ribuan saat mengetik **tetap berjalan**. |
+| 2 | **Performance — catatan di bawah tabel Movement** (SME & SBP) | Catatan *"Proyeksi BD = … Proyeksi Vs Baki Debet = … Klik angka ▲ / ▼ … Isian berlaku untuk periode … ketuk angka atau ikon pensil untuk mengisi"* dihilangkan. Rumus, angka ▲ / ▼ yang bisa diklik, dan tombol isian **tetap bekerja seperti biasa**. |
+| 3 | **Grafik Pergerakan Total Baki Debet** (SME & SBP, juga grafik pribadi RM / PRM) | Sumbu kini **Dec 25, Jan 26, Feb 26 … Nov 26, Dec 26** (13 bulan). Titik **Dec 25** = total kolom Dec 25 di tabel Movement (posisi akhir bulan dari database yang Anda unggah); selama data Desember 2025 belum ada, titiknya kosong & garis mulai dari Jan 26. Tooltip Jan 26 menampilkan ▲ / ▼ dibanding Dec 25. Di HP label sumbu selang-seling (Dec 25, Feb 26 … Dec 26) agar tidak bertumpuk. |
+
+**Struktur database baru** — **tidak ada**. Titik Dec 25 memakai riwayat akhir bulan yang sudah ada (sheet `Riwayat_RM`, periode `2025-12`), terisi otomatis setelah base data **31/12/2025** di-import atau lewat **Riwayat bulan lalu** (lihat Riwayat v1.22).
+
+**A. Backend (Apps Script)** — **tidak berubah**, lewati.
+
+**B. Frontend (Vercel / GitHub Pages)** — berkas berubah: `index.html`, `sw.js`, `js/app.js`, `js/performa.js`, `PANDUAN-INSTALASI.md`.
+
+1. Di PowerShell:
+   ```powershell
+   cd "C:\Users\User Account\Desktop\0 APP SCRIPT\1. REPOSITORI\4. FINSIGHT\ME\finsight-frontend"
+   git add index.html sw.js js/app.js js/performa.js PANDUAN-INSTALASI.md
+   git commit -m "FinSight v1.23.0 - grafik Dec 25 s.d. Dec 26, hapus teks petunjuk isian & catatan rumus Performance"
+   git push
+   ```
+2. Tunggu Vercel **Ready** → buka **https://finsightbbjba.vercel.app/sw.js** harus tertulis `finsight-v1.23.0` → buka aplikasi → **Ctrl+Shift+R** → footer **v1.23.0**.
+
+**C. Cloudflare Worker** — **tidak berubah**.
+
+**D. Setelah upgrade — cek cepat**
+
+| # | Cek | Hasil yang benar |
+|---|---|---|
+| 1 | Performance → klik angka isian / ikon pensil | Jendela Isian tanpa kalimat *Ketik dalam Rupiah penuh …* |
+| 2 | Performance → bawah tabel Movement (SME & SBP) | Tidak ada lagi catatan *Proyeksi BD = …* |
+| 3 | Grafik Pergerakan Total Baki Debet (SME & SBP) | Sumbu **Dec 25 … Dec 26**; titik Dec 25 terisi setelah data Desember 2025 ada |
+
+> **Catatan v1.23** — Saat tahun berganti (data Januari 2027 masuk), grafik otomatis menjadi **Dec 26 … Dec 27** dengan judul tahun 2027.
+
+<details>
+<summary><b>Riwayat: upgrade v1.22.0 (dari v1.21.0) — kolom Dec 25, rincian ▲ / ▼ cepat, pipeline semua RM / PRM, header Performance rata tengah</b></summary>
 
 Data debitur, sheet & kolom lama, akun, kata sandi, authenticator, token Fonnte, logo, URL `/exec`, **Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` tidak berubah.** Pengguna **tidak** perlu login ulang. **Tidak ada sheet atau kolom baru.** Fitur lain di luar butir di bawah tidak diubah.
 
@@ -78,6 +118,8 @@ Waktu yang tersisa per klik adalah perjalanan jaringan + start Apps Script (±1�
 > - Daftar nama Pipeline mengikuti **Pengguna & Peran**: RM / PRM-ARM berstatus **Aktif**. Pengguna Nonaktif tidak tampil kecuali masih punya pipeline.
 > - Edit langsung sheet `Riwayat_Debitur` tetap tidak disarankan; bila terjadi, cache rincian otomatis dibaca ulang.
 > - **Uji otomatis backend**: `node test/v122.test.js` → **43 lulus**; `v121` → **43**; `v120` → **43**; `v119` → **29**; `v118` → **44**; `v117` → **69**; `v116` → **67**; `v115` → **37**; `v114` → **47**; `v113` → **48**; `tahap-a` → **146 lulus**.
+
+</details>
 
 <details>
 <summary><b>Riwayat: upgrade v1.21.0 (dari v1.20.0) — filter produk pilih banyak, cakupan BBM/PRM, rincian naik / turun Movement</b></summary>
