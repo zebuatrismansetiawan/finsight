@@ -51,7 +51,7 @@ const PerfData = {
     return PERF.jalan;
   },
   /** Keluar / ganti pengguna. */
-  hapus() { Object.assign(PERF, { d: null, t: 0, jalan: null, galat: '', lama: false, seg: '', bulan: null, antre: {}, nSimpan: 0, bd0: false }); }
+  hapus() { Object.assign(PERF, { d: null, t: 0, jalan: null, galat: '', lama: false, seg: '', bulan: null, antre: {}, nSimpan: 0, bd0: false, rinci: null }); }
 };
 
 /** Garis halus monoton (Fritsch–Carlson) untuk deret titik [[x, y], …]. */
@@ -81,6 +81,7 @@ Pages.performance = {
     if (r && r.success) {
       const lama = PERF.d ? JSON.stringify(PERF.d) : '';
       PERF.d = r.data; PERF.t = Date.now(); PERF.galat = ''; PERF.lama = false;
+      if (lama !== JSON.stringify(r.data)) PERF.rinci = null;          // v1.21: rincian ▲ / ▼ diambil ulang bila data berubah
       this.tambalAntre();                                              // v1.20: isian yang masih tersimpan di latar tetap tampil
       PerfData.simpan();
       if (App.halaman === 'performance' && lama !== JSON.stringify(r.data) && !document.querySelector('.modal-wrap')) App.render({ tetap: true });
@@ -246,10 +247,13 @@ Pages.performance = {
     const rows = this.tampak(D, PERF.seg), nBd0 = S.rows.filter((r) => this.bd0(r)).length;
     const K = D.kolom.map((k, i) => Object.assign({ i }, k)).filter((k) => pilih.has(k.p));
     const kolIsi = sbp ? [['pipe', 'Pipeline'], ['an', 'Angsuran']] : [['pipe', 'Pipeline'], ['an', 'Angsuran'], ['turun', 'Penurunan'], ['cair', 'Pencairan Eksisting'], ['opt', 'Optimalisasi']];
-    const delta = (v, lalu) => {
+    // v1.21: ▲ / ▼ bisa diklik → rincian debitur (bila posisi akhir bulan per rekening tersedia di Riwayat_Debitur)
+    const delta = (v, lalu, k, p) => {
       if (v === null || v === undefined || lalu === null || lalu === undefined) return '';
       const d = v - lalu;
-      return d === 0 ? '<small class="pv-d">= 0</small>' : `<small class="pv-d ${d > 0 ? 'pos' : 'neg'}">${d > 0 ? '▲' : '▼'} ${perfS(Math.abs(d))}</small>`;
+      const isi = d === 0 ? '= 0' : `${d > 0 ? '▲' : '▼'} ${perfS(Math.abs(d))}`, cls = `pv-d${d > 0 ? ' pos' : d < 0 ? ' neg' : ''}`;
+      if (!k || !this.bisaRinci(D, p)) return `<small class="${cls}">${isi}</small>`;
+      return `<button type="button" class="${cls} pv-dk" data-act="rinci" data-k="${esc(k)}" data-p="${esc(p)}" title="Lihat debitur yang naik / turun">${isi}</button>`;
     };
     const rp = (v) => (v === null || v === undefined ? '<span class="muted">–</span>' : U.rpS(v));
     const sel = (v) => `<b class="${v > 0 ? 'pos' : v < 0 ? 'neg' : ''}">${v > 0 ? '+' : ''}${U.rpS(v)}</b>`;
@@ -263,15 +267,15 @@ Pages.performance = {
       };
       return `<tr${r._sync ? ' class="pv-sync" title="Menyimpan…"' : ''}>
         <td class="pv-nm"><div class="pv-nm-i"><div><b>${esc(r.nama)}</b><small class="muted">${r.np ? 'NPP ' + esc(r.np) + ' • ' : ''}${U.num(r.n)} debitur${r._sync ? ' • <span class="pv-sv"><span class="spin sm"></span> menyimpan</span>' : ''}</small></div>${r.ubah ? `<button type="button" class="btn-icon sm" data-act="isi" data-k="${esc(r.k)}" aria-label="Isi angka ${esc(r.nama)}" title="Isi Pipeline${sbp ? '' : ', Angsuran, Penurunan, Pencairan Eksisting & Optimalisasi'}">${ic('edit', 15)}</button>` : ''}</div></td>
-        ${K.map((k) => `<td class="num">${rp(r.bd[k.i])}${delta(r.bd[k.i], lalu(r.bd, k.i))}</td>`).join('')}
-        <td class="num pv-kini">${U.rpS(r.kini)}${delta(r.kini, dsr(r))}</td>
+        ${K.map((k) => `<td class="num">${rp(r.bd[k.i])}${delta(r.bd[k.i], lalu(r.bd, k.i), r.k, k.p)}</td>`).join('')}
+        <td class="num pv-kini">${U.rpS(r.kini)}${delta(r.kini, dsr(r), r.k, 'kini')}</td>
         ${kolIsi.map(([f]) => isi(f)).join('')}
         <td class="num pv-proy">${U.rpS(r.proy)}</td><td class="num">${sel(r.sel)}</td></tr>`;
     };
     const T = S.total;
     const total = D.semua && S.rows.length > 1 ? `<tfoot><tr class="tot"><td class="pv-nm"><b>Total ${esc(PERF.seg)}</b></td>
-        ${K.map((k) => `<td class="num"><b>${rp(T.bd[k.i])}</b>${delta(T.bd[k.i], lalu(T.bd, k.i))}</td>`).join('')}
-        <td class="num pv-kini"><b>${U.rpS(T.kini)}</b>${delta(T.kini, D.dasar.kini ? null : T.dasar)}</td>
+        ${K.map((k) => `<td class="num"><b>${rp(T.bd[k.i])}</b>${delta(T.bd[k.i], lalu(T.bd, k.i), '*', k.p)}</td>`).join('')}
+        <td class="num pv-kini"><b>${U.rpS(T.kini)}</b>${delta(T.kini, D.dasar.kini ? null : T.dasar, '*', 'kini')}</td>
         ${kolIsi.map(([f]) => `<td class="num"><b>${U.rpS(T[f])}</b></td>`).join('')}
         <td class="num pv-proy"><b>${U.rpS(T.proy)}</b></td><td class="num">${sel(T.sel)}</td></tr></tfoot>` : '';
     const dasarL = D.dasar.kini ? 'BD terkini' : 'BD ' + perfLbl(D.dasar.p);
@@ -285,7 +289,88 @@ Pages.performance = {
           <tr>${K.map((k) => `<th class="num" title="${k.t ? 'Posisi ' + esc(perfTgl(k.t)) : 'Belum ada data'}">${esc(perfLbl(k.p))}</th>`).join('')}<th class="num pv-kini">${esc(perfTgl(D.tgl))}</th></tr></thead>
         <tbody>${rows.length ? rows.map(baris).join('') : `<tr><td class="pv-nm muted" colspan="${K.length + kolIsi.length + 4}">Semua ${sbp ? 'PRM / ARM' : 'RM'} di sini ber-Baki Debet 0.</td></tr>`}</tbody>${total}</table></div>
       ${nBd0 ? `<div class="pv-bd0">${ic(PERF.bd0 ? 'eye' : 'eyeoff', 14)}<span>${PERF.bd0 ? `Menampilkan <b>${U.num(nBd0)}</b> baris Baki Debet 0.` : `<b>${U.num(nBd0)}</b> ${sbp ? 'PRM / ARM' : 'RM'} dengan Baki Debet 0 (terkini & ${esc(perfLbl(D.dasar.p))}) tanpa isian disembunyikan.`}${S.rows.length > 1 && D.semua ? ' Total tetap mencakup semua.' : ''}</span><button type="button" class="btn-link" data-act="bd0">${PERF.bd0 ? 'Sembunyikan' : 'Tampilkan'}</button></div>` : ''}
-      <p class="pv-ket muted">${ic('info', 13)} <span><b>Proyeksi BD</b> = ${esc(rumus)}. <b>Proyeksi Vs Baki Debet</b> = Proyeksi BD − ${esc(dasarL)}. Isian berlaku untuk periode <b>${esc(perfLbl(D.per))}</b>${S.rows.some((r) => r.ubah) ? ' — ketuk angka atau ikon pensil untuk mengisi' : ''}.</span></p></section>`;
+      <p class="pv-ket muted">${ic('info', 13)} <span><b>Proyeksi BD</b> = ${esc(rumus)}. <b>Proyeksi Vs Baki Debet</b> = Proyeksi BD − ${esc(dasarL)}.${Array.isArray(D.rinci) && D.rinci.length > 1 ? ' Klik angka <b>▲ / ▼</b> untuk melihat debitur yang naik / turun.' : ''} Isian berlaku untuk periode <b>${esc(perfLbl(D.per))}</b>${S.rows.some((r) => r.ubah) ? ' — ketuk angka atau ikon pensil untuk mengisi' : ''}.</span></p></section>`;
+  },
+  // ---------------------------------------------------------------- v1.21: rincian ▲ / ▼ per debitur
+  /** Kolom p ('yyyy-MM' / 'kini') bisa dirinci? Butuh posisi per rekening bulan itu & bulan sebelumnya. */
+  bisaRinci(D, p) {
+    const L = Array.isArray(D.rinci) ? D.rinci : [];
+    if (p === 'kini') return !D.dasar.kini && L.includes(D.dasar.p);
+    const y = Number(String(p).slice(0, 4)), m = Number(String(p).slice(5, 7));
+    const prev = m === 1 ? (y - 1) + '-12' : y + '-' + String(m - 1).padStart(2, '0');
+    return L.includes(p) && L.includes(prev);
+  },
+  async rinci(k, p) {
+    const { esc, ic } = U;
+    const D = PERF.d, seg = PERF.seg, S = D.seg[seg];
+    if (!D || !S) return;
+    const row = S.rows.find((r) => r.k === k);
+    const nama = k === '*' ? 'Total ' + seg : (row ? row.nama : k);
+    const m = U.modal({ title: 'Rincian naik / turun — ' + nama, size: 'xl', cls: 'pv-rc-m',
+      body: `<div class="pv-rc" id="pvRc"><p class="muted"><span class="spin"></span> Mencocokkan debitur per rekening…</p></div>` });
+    const kunci = [seg, k, p, D.tgl, (D.rinci || []).join(',')].join('|');
+    let res = PERF.rinci && PERF.rinci[kunci];
+    if (!res) {
+      res = await Api.call('performa.rincian', { seg, k, p }, { timeout: 90000 });
+      if (res && res.success) { PERF.rinci = PERF.rinci || {}; PERF.rinci[kunci] = res; }
+    }
+    const box = m.el.querySelector('#pvRc');
+    if (!box) return;
+    if (!res || !res.success) { box.innerHTML = `<div class="alert alert-warn">${ic('alertc', 16)}<div>${esc((res && res.message) || 'Rincian belum dapat dimuat.')}</div></div>`; return; }
+    this.gambarRinci(m, res.data);
+  },
+  JENIS_RC: [['baru', 'Baru', 'Pencairan baru'], ['naik', 'Naik', 'Baki debet naik'], ['masuk', 'Pindah dari RM lain', ''], ['turun', 'Turun', 'Angsuran / pelunasan sebagian'],
+    ['lunas', 'Lunas / keluar', 'Lunas / tidak ada lagi di posisi ini'], ['keluar', 'Pindah ke RM lain', '']],
+  ketRc(r) {
+    if (r.j === 'masuk') return 'Pindah dari ' + (r.ln || r.lk) + (/^\d{5}$/.test(r.lk) ? ' (' + r.lk + ')' : '');
+    if (r.j === 'keluar') return 'Pindah ke ' + (r.ln || r.lk) + (/^\d{5}$/.test(r.lk) ? ' (' + r.lk + ')' : '');
+    const j = this.JENIS_RC.find((x) => x[0] === r.j);
+    return j ? j[2] : r.j;
+  },
+  gambarRinci(m, X) {
+    const { esc, ic } = U;
+    const tot = X.k === '*';
+    const lA = perfTgl(X.tA) !== '—' ? perfTgl(X.tA) : perfLbl(X.pA), lB = perfTgl(X.tB) !== '—' ? perfTgl(X.tB) : perfLbl(X.pB);
+    const st = { j: '', q: '' };
+    const tanda = (v) => `<b class="tnum ${v > 0 ? 'pos' : v < 0 ? 'neg' : ''}">${v > 0 ? '+' : v < 0 ? '−' : ''}${U.rpS(Math.abs(v))}</b>`;
+    const box = m.el.querySelector('#pvRc');
+    const data = () => {
+      const q = st.q.trim().toLowerCase();
+      return X.rows.filter((r) => (!st.j || r.j === st.j) && (!q || (r.nm + ' ' + r.rek + ' ' + r.pr + ' ' + r.rm + ' ' + r.ln).toLowerCase().includes(q)));
+    };
+    const tabel = () => {
+      const L = data(), T = L.slice(0, 300);
+      const sum = L.reduce((t, r) => t + r.sel, 0);
+      return `<div class="pv-rc-n muted">${U.num(L.length)} rekening • selisih ${tanda(sum)}${L.length > T.length ? ` • menampilkan ${U.num(T.length)} terbesar — pakai pencarian atau unduh Excel untuk semuanya` : ''}</div>
+        ${L.length ? `<div class="tbl-wrap pv-rc-w"><table class="tbl sm pv-rc-t"><thead><tr><th>Nama Debitur</th><th>Rek Pinjaman</th><th class="c">Produk</th>${tot ? '<th>RM</th>' : ''}<th class="num">BD ${esc(lA)}</th><th class="num">BD ${esc(lB)}</th><th class="num">Selisih</th><th>Keterangan</th></tr></thead><tbody>
+        ${T.map((r) => `<tr><td><b>${esc(r.nm || '—')}</b></td><td class="rek tnum">${esc(r.rek || '—')}</td><td class="c">${UI.prod(r.pr)}</td>${tot ? `<td class="nw">${esc(r.rm)}</td>` : ''}
+          <td class="num tnum">${r.a === null ? '<span class="muted">–</span>' : U.rpS(r.a)}</td><td class="num tnum">${r.b === null ? '<span class="muted">–</span>' : U.rpS(r.b)}</td><td class="num">${tanda(r.sel)}</td>
+          <td><span class="pv-rc-j j-${r.j}">${esc(this.ketRc(r))}</span></td></tr>`).join('')}</tbody></table></div>` : `<div class="pf-kosong sm">${ic('search', 20)}<span class="muted">Tidak ada rekening pada pilihan ini.</span></div>`}`;
+    };
+    const chip = (j, label, n, sel) => `<button type="button" class="pv-rc-c${st.j === j ? ' on' : ''}${j ? ' j-' + j : ''}" data-j="${j}"><span>${esc(label)}</span><b class="tnum">${U.num(n)}</b>${j ? tanda(sel) : ''}</button>`;
+    const chips = () => chip('', 'Semua', X.rows.length, X.sel) + this.JENIS_RC.map(([j, l]) => chip(j, l, X.ring[j].n, X.ring[j].sel)).join('');
+    box.innerHTML = `<div class="pv-rc-h">
+        <div><span>BD ${esc(lA)}</span><b class="tnum">${U.rpS(X.bdA)}</b></div><i>${ic('arrowright', 16)}</i>
+        <div><span>BD ${esc(lB)}</span><b class="tnum">${U.rpS(X.bdB)}</b></div>
+        <div class="pv-rc-s"><span>Perubahan</span>${tanda(X.sel)}</div></div>
+      <p class="muted pv-rc-k">${tot ? `${U.num(X.n)} ${X.seg === 'SBP' ? 'PRM / ARM' : 'RM'} • perpindahan antar RM di dalam segmen ini dihitung sebagai naik / turun. ` : ''}Dicocokkan per <b>Rek Pinjaman</b>. ${X.ring.tetap.n ? U.num(X.ring.tetap.n) + ' rekening tanpa perubahan tidak ditampilkan.' : ''}</p>
+      <div class="pv-rc-cs" role="group" aria-label="Kelompok perubahan">${chips()}</div>
+      <div class="pv-rc-f"><div class="inp-ic sm">${ic('search', 15)}<input type="search" placeholder="Cari nama, rek, produk…" aria-label="Cari debitur"></div>
+        <button type="button" class="btn btn-secondary btn-sm" data-x="xlsx">${ic('xls', 15, 'pos')} Excel</button></div>
+      <div id="pvRcT">${tabel()}</div>`;
+    const segarT = () => { box.querySelector('#pvRcT').innerHTML = tabel(); box.querySelector('.pv-rc-cs').innerHTML = chips(); };
+    box.querySelector('.pv-rc-cs').addEventListener('click', (e) => { const b = e.target.closest('[data-j]'); if (!b) return; st.j = st.j === b.dataset.j ? '' : b.dataset.j; segarT(); });
+    box.querySelector('input[type=search]').addEventListener('input', U.debounce((e) => { st.q = e.target.value; box.querySelector('#pvRcT').innerHTML = tabel(); }, 120));
+    box.querySelector('[data-x=xlsx]').addEventListener('click', () => {
+      const L = data();
+      const kol = [{ h: 'No', t: 'no' }, { h: 'Nama Debitur', t: 'risk', w: 32, x: (r) => r.nm }, { h: 'Rek Pinjaman', t: 'rek', x: (r) => r.rek }, { h: 'Produk', t: 'prod', x: (r) => r.pr }]
+        .concat(tot ? [{ h: 'RM', t: 'risk', w: 24, x: (r) => r.rm }] : [])
+        .concat([{ h: 'BD ' + lA, t: 'rp', sum: true, x: (r) => r.a || 0 }, { h: 'BD ' + lB, t: 'rp', sum: true, x: (r) => r.b || 0 },
+          { h: 'Selisih', t: 'rp', sum: true, x: (r) => ({ v: r.sel, c: r.sel < 0 ? 'neg' : 'pos' }) }, { h: 'Keterangan', t: 'risk', w: 34, x: (r) => this.ketRc(r) }]);
+      Laporan.xlsx({ judul: 'Rincian Movement ' + X.nama + ' ' + (X.p === 'kini' ? lB : perfLbl(X.pB)), sub: 'BD ' + lA + ' → BD ' + lB, satuan: 'rekening', data: L, kolom: kol,
+        filter: (st.j ? (this.JENIS_RC.find((x) => x[0] === st.j) || [0, st.j])[1] : 'Semua kelompok') + (st.q ? '; cari "' + st.q + '"' : ''),
+        ringkasan: [['BD ' + lA, U.rpS(X.bdA)], ['BD ' + lB, U.rpS(X.bdB)], ['Perubahan', (X.sel >= 0 ? '+' : '−') + U.rpS(Math.abs(X.sel))]].concat(this.JENIS_RC.map(([j, l]) => [l, U.num(X.ring[j].n) + ' rek • ' + (X.ring[j].sel >= 0 ? '+' : '−') + U.rpS(Math.abs(X.ring[j].sel))])) });
+    });
   },
   // ---------------------------------------------------------------- isian (jendela)
   baca(s) { const n = Number(String(s || '').replace(/[^\d]/g, '')); return isFinite(n) ? Math.min(n, 1e15) : 0; },
@@ -317,7 +402,12 @@ Pages.performance = {
     };
     inp.forEach((el) => {
       // v1.20: pemisah ribuan langsung saat mengetik (5.000.000) — posisi kursor dijaga
-      el.addEventListener('focus', () => { setTimeout(() => { try { el.select(); } catch (e) { /* abaikan */ } }, 0); });
+      // v1.21: pilih semua isi saat fokus secara langsung (bukan lewat timer — timer yang terlambat dapat memilih ulang
+      // isi di tengah mengetik sehingga angka tertimpa); mouseup pertama setelah fokus dicegah agar pilihan tidak hilang.
+      let baruFokus = false;
+      el.addEventListener('focus', () => { try { el.select(); } catch (e) { /* abaikan */ } baruFokus = true; });
+      el.addEventListener('mouseup', (e) => { if (baruFokus) { e.preventDefault(); baruFokus = false; } });
+      el.addEventListener('keydown', () => { baruFokus = false; }, true);
       el.addEventListener('input', () => { this.rapikan(el); hasil(); });
       el.addEventListener('paste', (e) => {
         const t = (e.clipboardData && e.clipboardData.getData('text')) || '';
@@ -480,6 +570,7 @@ Pages.performance = {
       App.render({ tetap: true });
     },
     isi: (el) => Pages.performance.isi(el.dataset.k),
+    rinci: (el) => Pages.performance.rinci(el.dataset.k, el.dataset.p),                      // v1.21
     bd0: () => { PERF.bd0 = !PERF.bd0; App.render({ tetap: true }); },
     riwayat: () => Pages.performance.riwayat(),
     muatUlang: () => { PERF.galat = ''; App.render({ tetap: true }); PerfData.muat(); }

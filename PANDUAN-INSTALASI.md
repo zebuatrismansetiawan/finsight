@@ -1,10 +1,76 @@
-# Panduan Instalasi FinSight v1.20.0
+# Panduan Instalasi FinSight v1.21.0
 
 Monitoring Portofolio Kredit & Penagihan — Google Apps Script (backend REST API) + frontend PWA (GitHub Pages / Vercel) + Cloudflare Worker (wajib sejak v1.12) & Turnstile (opsional, disarankan)
 
 ---
 
-## ⬆️ Upgrade ke v1.20.0 (dari v1.19.0)
+## ⬆️ Upgrade ke v1.21.0 (dari v1.20.0)
+
+Data debitur, sheet & kolom lama, akun, kata sandi, authenticator, token Fonnte, logo, URL `/exec`, **Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` tidak berubah.** Pengguna **tidak** perlu login ulang. Fitur lain di luar butir di bawah tidak diubah.
+
+> **Belum memasang v1.20.0?** Langkah di bawah sudah mencakup semua perubahan sebelumnya (lihat juga *Riwayat v1.20* — fungsi `hitungUlangRiwayatPerforma`).
+
+| # | Bagian | Perubahan |
+|---|---|---|
+| 1 | **Filter produk pilih banyak** — Daftar Debitur & Penagihan | Tombol **Semua Produk** kini membuka daftar centang: pilih beberapa produk sekaligus (mis. **BCM, SCF, KPP SUPPLY & CCC**), lengkap dengan jumlah debitur per produk. Panel tetap terbuka selama mencentang, tertutup saat klik di luar / Esc; centang **Semua Produk** untuk kembali. Kotak Total Debitur, Total Baki Debet, Kol., tabel, Excel/PDF/Cetak mengikuti pilihan. Tautan lama dari Dashboard (1 produk) tetap berlaku. |
+| 2 | **Filter Unit hanya Super Admin** | Pilihan **Semua Unit** di Daftar Debitur hanya tampil untuk Super Admin; peran lain tidak lagi melihatnya (kolom filter lain melebar). |
+| 3 | **Daftar Debitur SME — BBM, SME Credit Risk, Branch Manager** | Sub-menu **SME** menampilkan **semua debitur SME** (bukan hanya bawahan). Debitur di luar bawahan bertanda **di luar bawahan** dan bersifat **lihat saja** (tanpa centang blast, tombol WA, maupun ubah No HP). Menu lain (Dashboard, Kualitas, Penagihan, Daftar Debitur SBP, Performance SBP) **tetap per bawahan** seperti sebelumnya. |
+| 4 | **PRM / ARM — Dashboard & Daftar Debitur SBP sesuai NPP** | Dashboard (kartu, grafik per produk, komposisi, pembanding bulan lalu) dan Daftar Debitur **Semua / SBP** (Total Debitur, Total Baki Debet, Lancar, Perhatian, NPL serta daftarnya) kini hanya debitur ber-**NPP_RM** milik PRM / ARM tersebut. Debitur **KUR PMI** PRM lain tetap dapat dilihat di sub-menu **KUR PMI** (saklar *KUR PMI tampil untuk semua peran* tidak berubah). |
+| 5 | **Performance — klik ▲ / ▼** | Angka naik / turun di Movement (setiap RM, kolom bulan & terkini, juga baris **Total**) bisa **diklik** → jendela rincian: BD bulan lalu → bulan itu, kelompok **Baru · Naik · Pindah dari RM lain · Turun · Lunas / keluar · Pindah ke RM lain** (jumlah & nominal; klik untuk menyaring), daftar debitur (Nama, Rek Pinjaman, Produk, BD kedua posisi, Selisih, Keterangan mis. *Pindah ke RUDI (20002)*), pencarian & **Excel**. Total selisih selalu sama dengan angka ▲ / ▼ yang diklik. Pada baris Total, perpindahan antar RM di dalam segmen dihitung naik / turun. Hak lihat sama dengan Movement (RM hanya miliknya). |
+| 6 | **Perbaikan kecil isian Performance** | Kotak isian langsung memilih seluruh angka saat diklik, tanpa timer — angka yang diketik cepat tidak lagi tertimpa. |
+
+**Struktur database baru**
+
+| Sheet | Kolom | Keterangan |
+|---|---|---|
+| **`Riwayat_Debitur`** *(baru, dibuat otomatis)* | `Periode`, `Tgl_Data`, `Kunci_RM`, `Kunci_Rek`, `Rek_Pinjaman`, `Nama_Debitur`, `Produk`, `Baki_Debet` | Posisi **akhir bulan per rekening aktif** untuk rincian ▲ / ▼ (±3.500 baris per bulan). Diisi otomatis oleh pemicu warmup dari base data, aturan pengelompokan sama persis dengan Riwayat_RM. Disimpan **13 bulan terakhir** (12 bulan bisa diklik); yang lebih tua dibuang otomatis. **Tetap ada walaupun base data bulan itu nanti dihapus.** Jangan diubah manual. |
+
+Properti skrip baru (otomatis, bukan rahasia): `RWD_SIDIK`. Tidak ada kolom baru di sheet lama.
+
+**A. Backend (Apps Script)** — berkas berubah: `Kode`, `Data`, `Akses`, `Performa`.
+
+1. Di PowerShell:
+   ```powershell
+   cd "…\finsight-backend\gas"
+   clasp.cmd push
+   ```
+   (Atau manual: ganti **seluruh isi** `Kode`, `Data`, `Akses`, `Performa` → Simpan.)
+2. **Deploy → Kelola deployment → ✏️ Edit → Versi: Versi baru → Deploy.** URL `/exec` tetap sama.
+3. **Isi Riwayat_Debitur sekarang (disarankan, sekali):** di editor Apps Script pilih fungsi **`hitungRiwayatPerforma`** → **Jalankan** (±2–5 menit). Sheet `Riwayat_Debitur` dibuat & diisi untuk bulan-bulan yang base datanya masih ada. Bila log menyebut *bulan tersisa*, jalankan sekali lagi. Tanpa langkah ini, pemicu warmup mengisinya sendiri dalam ±15–30 menit; selama itu angka ▲ / ▼ belum bisa diklik.
+
+**B. Frontend (Vercel / GitHub Pages)** — berkas berubah: `index.html`, `sw.js`, `css/style.css`, `js/app.js`, `js/pages.js`, `js/performa.js`, `js/demo.js`, `PANDUAN-INSTALASI.md`.
+
+1. Di PowerShell (folder repository frontend):
+   ```powershell
+   git add index.html sw.js css/style.css js/app.js js/pages.js js/performa.js js/demo.js js/juklak.js js/vendor PANDUAN-INSTALASI.md
+   git commit -m "FinSight v1.21.0 - filter produk pilih banyak, cakupan BBM/PRM, rincian naik turun Movement"
+   git push
+   ```
+   (Perintah ini juga mencakup berkas v1.20 — aman walau sudah pernah di-commit.)
+2. Tunggu Vercel **Ready** → buka **https://finsightbbjba.vercel.app/sw.js** harus tertulis `finsight-v1.21.0` → buka aplikasi → **Ctrl+Shift+R** → footer **v1.21.0**.
+
+> **Urutan: backend dulu, baru frontend.** Butir 3 (SME semua) & 5 (rincian) membutuhkan backend v1.21; frontend baru dengan backend lama tetap berjalan (tanpa kedua fitur itu).
+
+**C. Cloudflare Worker** — **tidak berubah**.
+
+**D. Setelah upgrade — cek cepat**
+
+| # | Cek | Hasil yang benar |
+|---|---|---|
+| 1 | Daftar Debitur → **Semua Produk** → centang BCM, SCF, KPP SUPPLY, CCC | Tombol tertulis *BCM, SCF +2*, angka kotak & tabel hanya 4 produk itu |
+| 2 | Login sebagai RM / PRM | Filter **Unit** tidak ada |
+| 3 | Login BBM / Branch Manager → Daftar Debitur → **SME** | Ada baris bertanda *di luar bawahan* (lihat saja) |
+| 4 | Login PRM → Dashboard | Jumlah debitur = debitur dengan NPP_RM PRM itu |
+| 5 | Performance → klik angka ▼ / ▲ | Jendela rincian; *Perubahan* = angka yang diklik |
+
+> **Catatan v1.21**
+> - Untuk BBM / SME Credit Risk / Branch Manager, angka tab **Semua** tetap per bawahan, sedangkan tab **SME** memuat semua SME — sehingga Semua ≠ SME + SBP. Ini disengaja (permintaan butir 2).
+> - Rincian ▲ / ▼ mencocokkan **Rek Pinjaman**. Rekening yang nomornya berganti (mis. restrukturisasi dengan rekening baru) tercatat *Lunas* di posisi lama & *Baru* di posisi baru.
+> - Bulan yang riwayatnya berasal dari **unggah manual** (*Riwayat bulan lalu*) tidak punya rincian per rekening, sehingga angkanya tidak bisa diklik.
+> - **Uji otomatis backend**: `node test/v121.test.js` → **43 lulus**; `v120` → **43**; `v119` → **29**; `v118` → **44**; `v117` → **69**; `v116` → **67**; `v115` → **37**; `v114` → **47**; `v113` → **48**; `tahap-a` → **146 lulus**.
+
+<details>
+<summary><b>Riwayat: upgrade v1.20.0 (dari v1.19.0) — penampil PDF Juklak, isian Performance instan, angka bulan sesuai database</b></summary>
 
 Data debitur, sheet & kolom, akun, kata sandi, authenticator, token Fonnte, logo, URL `/exec`, **Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` tidak berubah.** Pengguna **tidak** perlu login ulang. **Tidak ada sheet atau kolom baru.** Fitur lain di luar butir di bawah tidak diubah.
 
@@ -62,6 +128,8 @@ Data debitur, sheet & kolom, akun, kata sandi, authenticator, token Fonnte, logo
 > - Angka bulan Performance mengikuti **sheet Debitur di database FinSight**. Saat ini sheet itu masih berisi posisi **28/02/2026** dan **31/03/2026**. Bila tanggal itu memang tidak seharusnya ada, hapus lewat **Pengaturan → Import Data → Tanggal Base Data** — riwayat Feb/Mar otomatis ikut menyesuaikan.
 > - Perbedaan kecil dengan pivot Excel biasa: FinSight hanya menghitung status **Aktif**, produk yang terdaftar, 1 baris per rekening (duplikat dibuang), dan KUR PMI tidak dihitung untuk peran RM.
 > - **Uji otomatis backend**: `node test/v120.test.js` → **43 lulus**; `v119` → **29**; `v118` → **44**; `v117` → **69**; `v116` → **67**; `v115` → **37**; `v114` → **47**; `v113` → **48**; `tahap-a` → **146 lulus**.
+
+</details>
 
 <details>
 <summary><b>Riwayat: upgrade v1.19.0 (dari v1.18.0) — hapus tanggal & import tanpa "Server sibuk"</b></summary>

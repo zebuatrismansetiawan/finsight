@@ -9,7 +9,7 @@
 'use strict';
 
 const S = {
-  me: null, akses: null, setting: {}, produk: [], prodMap: {}, ds: null, D: [], byId: {}, snap: [], tpl: [], tplAll: null, gw: null,
+  me: null, akses: null, setting: {}, produk: [], prodMap: {}, ds: null, D: [], DN: null, DL: [], byId: {}, snap: [], tpl: [], tplAll: null, gw: null,   // v1.21: DN = milik NPP, DL = SME di luar bawahan
   ver: '', lver: '', sver: '', periodeIni: '', hariIni: '', periode: '', tglPilih: '',      // v1.7: tglPilih = tanggal base data dipilih ('' = terbaru)
   log: null, logQ: null, users: null, adminSet: null, devStatus: null,
   lastSync: 0, online: true, syncing: false, perluRender: false,
@@ -34,10 +34,14 @@ const KOL = {
 // ============================================================================
 //  METRIK TURUNAN (semua dihitung di browser)
 // ============================================================================
-const M = (() => {
+// v1.21: M dibuat dari "pabrik" agar Dashboard dapat memakai sumber baris sendiri (MD = debitur sesuai NPP untuk
+// PRM / ARM). M (semua baris S.D) tidak berubah. reset() mengosongkan memo SEMUA instans.
+const M_MEMO = [];
+const buatM = (sumber) => {
   const memo = new Map();
+  M_MEMO.push(memo);
   const cache = (k, fn) => { if (memo.has(k)) return memo.get(k); const v = fn(); memo.set(k, v); return v; };
-  const reset = () => memo.clear();
+  const reset = () => M_MEMO.forEach((x) => x.clear());
 
   function decode(ds) {
     const c = {}; ds.cols.forEach((k, i) => { c[k] = i; });
@@ -74,7 +78,7 @@ const M = (() => {
     });
   }
 
-  const byProduk = (pr) => cache('p|' + pr, () => (pr && pr !== 'ALL' ? S.D.filter((d) => d.pr === pr) : S.D));
+  const byProduk = (pr) => cache('p|' + pr, () => { const D = sumber(); return pr && pr !== 'ALL' ? D.filter((d) => d.pr === pr) : D; });
 
   function kpi(pr) {
     return cache('k|' + pr, () => {
@@ -156,7 +160,10 @@ const M = (() => {
   }
 
   return { decode, reset, byProduk, kpi, perProduk, kol, risiko, tagih, gerak, snap, periodes, agregat, delta, agregatBaris };
-})();
+};
+const M = buatM(() => S.D);
+/** v1.21: Dashboard — PRM / ARM (filter NPP aktif) hanya debitur ber-NPP miliknya (KUR PMI PRM lain tidak dihitung). */
+const MD = buatM(() => S.DN || S.D);
 
 // ============================================================================
 //  v1.5 — Segmen (SME / SBP), unit & cakupan data
@@ -194,7 +201,7 @@ const SEG = (() => {
 // ============================================================================
 //  APLIKASI
 // ============================================================================
-const VERSI_APP = '1.20.0';   // versi frontend (config.js milik Anda tidak perlu diubah)
+const VERSI_APP = '1.21.0';   // versi frontend (config.js milik Anda tidak perlu diubah)
 const App = (() => {
   const { $, $$, esc, ic } = U;
   let halaman = 'dashboard';
@@ -279,9 +286,15 @@ const App = (() => {
     S.ds = ds; S.ver = ds.ver;
     dscSimpan(S.tglPilih || '', ds);                          // v1.8
     S.D = M.decode(ds);
+    // v1.21: debitur SME di luar bawahan (BBM, SME Credit Risk, Branch Manager — hanya untuk Daftar Debitur SME, lihat saja)
+    S.DL = Array.isArray(ds.luarSme) && ds.luarSme.length ? M.decode(Object.assign({}, ds, { rows: ds.luarSme })).map((d) => { d.luar = 1; return d; }) : [];
+    // v1.21: debitur ber-NPP milik pengguna (PRM / ARM: KUR PMI PRM lain tetap tampil di menu KUR PMI, tidak dihitung di Dashboard & Daftar Debitur SBP)
+    const cak = ds.cakupan || S.cakupan, npp = S.me && S.me.npp ? ('00000' + String(S.me.npp).replace(/\D/g, '')).slice(-5) : '';
+    S.DN = cak && cak.nppAktif && npp ? S.D.filter((d) => d.np === npp) : S.D;
     lengkapiProduk();
     petaProduk();
     S.byId = {}; S.D.forEach((d) => { S.byId[d.id] = d; });
+    S.DL.forEach((d) => { if (!S.byId[d.id]) S.byId[d.id] = d; });
     M.reset();
     // bersihkan pilihan yang sudah tidak ada
     ['deb', 'risk'].forEach((k) => S.sel[k].forEach((id) => { if (!S.byId[id]) S.sel[k].delete(id); }));
@@ -965,7 +978,7 @@ const App = (() => {
     const kunciLog = [id, d.rp, d.il].filter(Boolean).map(String);
     const riw = S.log ? S.log.rows.filter((r) => kunciLog.includes(String(r[5]))).slice(0, 8) : null;
     const pmi = d.pr === 'KUR PMI';
-    const bisaWa = boleh('blast');
+    const bisaWa = boleh('blast') && !d.luar;                      // v1.21: debitur di luar bawahan = lihat saja
     const body = `
       <div class="dt-head"><span class="avatar lg" style="--c:${(S.prodMap[d.pr] || {}).warna || '#64748B'}">${esc(U.inisial(d.nm))}</span>
         <div><h4>${esc(d.nm)}</h4><div class="muted">${d.rek ? 'Rek ' + esc(d.rek) : ''}${d.cif ? (d.rek ? ' • ' : '') + 'CIF ' + esc(d.cif) : ''}${d.pt ? ' • ' + esc(UI.namaPt(d.pt)) : ''}</div>
@@ -1019,7 +1032,7 @@ const App = (() => {
     const L = g.grup, d0 = g.utama;
     const kunciLog = new Set(); L.forEach((d) => [d.id, d.rp, d.il].filter(Boolean).forEach((k) => kunciLog.add(String(k))));
     const riw = S.log ? S.log.rows.filter((r) => kunciLog.has(String(r[5]))).slice(0, 10) : null;
-    const bisaWa = boleh('blast');
+    const bisaWa = boleh('blast') && !g.luar;                      // v1.21
     const util = g.pl ? g.bd / g.pl * 100 : 0;
     const produk = Array.from(new Set(L.map((d) => d.pr)));
     const rek = (d) => `<div class="dt-ln ${d.aktif ? '' : 'off'}">
@@ -1078,6 +1091,7 @@ const App = (() => {
     if (form) return `<form class="hp-f" novalidate><input class="inp" id="hpIn" inputmode="tel" maxlength="16" placeholder="08xxxxxxxxxx" autocomplete="off" aria-label="Nomor HP debitur">
       <button class="btn btn-primary btn-sm" type="submit">${ic('check', 14)} Simpan</button><button class="btn btn-ghost btn-sm" type="button" data-hp="batal">Batal</button></form>
       <small class="muted">Nomor disimpan di sheet Kontak_Debitur (tidak tertimpa import) & tercatat di Audit_Log.</small>`;
+    if (d.luar) return `<div class="hp-v">${d.wa ? `<b class="tnum">${esc(d.wa)}</b>` : '<b class="muted">Belum ada</b>'}<small class="muted">Debitur di luar bawahan Anda — lihat saja</small></div>`;   // v1.21
     return `<div class="hp-v">${d.wa ? `<b class="tnum">${esc(d.wa)}</b>${d.hm ? '<span class="tag">ditambahkan di aplikasi</span>' : ''}` : '<b class="muted">Belum ada</b>'}
       <button class="btn btn-secondary btn-sm" type="button" data-hp="ubah">${ic(d.wa ? 'edit' : 'plus', 14)} ${d.wa ? 'Ganti No. HP' : 'Tambah No. HP'}</button></div>`;
   }

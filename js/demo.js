@@ -183,10 +183,10 @@ window.DemoAPI = (() => {
   const aturPeran = (p) => (p === 'Admin' ? { s: '', n: 0, d: 0 } : aksesD().peran[p] || peranDef(p));
   const bawahan = (npp) => { const out = [], q = [npp], lihat = new Set([npp]); while (q.length) { const x = q.shift(); users.forEach((y) => { if (y.upliner === x && !lihat.has(y.npp)) { lihat.add(y.npp); out.push(y.npp); q.push(y.npp); } }); } return out.sort(); };
   const cakupan = (u) => { const p = aturPeran(u.peran);
-    if (p.d) { const b = bawahan(u.npp); if (b.length) return { s: '', npp: '', bawah: [u.npp].concat(b), bawahBelum: false }; return { s: p.s || '', npp: p.n ? u.npp : '', bawah: null, bawahBelum: true }; }
+    if (p.d) { const b = bawahan(u.npp); if (b.length) return { s: '', npp: '', bawah: [u.npp].concat(b), bawahBelum: false, smeSemua: true }; return { s: p.s || '', npp: p.n ? u.npp : '', bawah: null, bawahBelum: true }; }
     return { s: p.s || '', npp: p.n ? u.npp : '', bawah: null }; };
   const pmiTutup = (sc) => !!sc && sc.s === 'SME' && !sc.bawah;            // v1.15: RM (segmen SME) tanpa KUR PMI — sama dengan server
-  const sufiks = (sc) => (sc.bawah ? '|B|' + Math.round(hashS(sc.bawah.join(',')) * 1e10).toString(36) : sc.s || sc.npp ? '|' + sc.s + '|' + sc.npp + (pmiTutup(sc) ? '|p0' : '') : '');
+  const sufiks = (sc) => (sc.bawah ? '|B|' + Math.round(hashS(sc.bawah.join(',')) * 1e10).toString(36) + (sc.smeSemua ? '|S' : '') : sc.s || sc.npp ? '|' + sc.s + '|' + sc.npp + (pmiTutup(sc) ? '|p0' : '') : '');
   const produkU = (u) => (pmiTutup(cakupan(u)) ? PRODUK.filter((p) => p.kode !== 'KUR PMI') : PRODUK);
   const dsUntuk = (u, tgl) => {
     const D = ds(tgl), sc = cakupan(u);
@@ -195,9 +195,11 @@ window.DemoAPI = (() => {
     // v1.6: NPP login = kunci — bila filter NPP aktif, segmen tidak ikut menyaring; v1.7: downliner = NPP dirinya + bawahan
     const tutup = pmiTutup(sc);
     const r = D.rows.filter((x) => !(tutup && x[6] === 'KUR PMI') && ((a.pmiBuka && x[6] === 'KUR PMI') || (sc.bawah ? sc.bawah.includes(x[27]) : sc.npp ? x[27] === sc.npp : (!sc.s || (x[28] ? x[28] === sc.s : (a.seg[sc.s] || []).includes(x[6]))))));
+    // v1.21: BBM / SME Credit Risk / Branch Manager — debitur SME di luar bawahan (Daftar Debitur SME, lihat saja)
+    const ada = new Set(r), luar = sc.bawah && sc.smeSemua ? D.rows.filter((x) => !ada.has(x) && x[6] !== 'KUR PMI' && (x[28] ? x[28] === 'SME' : (a.seg.SME || []).includes(x[6]))) : null;
     const vb = String(D.ver).split('@');
-    return Object.assign({}, D, { rows: r, n: r.length, ver: vb[0] + sufiks(sc) + (vb[1] ? '@' + vb[1] : ''), kunci: null, rekon: null,
-      cakupan: { s: sc.s, npp: sc.npp, nppAktif: !!sc.npp, nppBelum: false, bawah: sc.bawah ? sc.bawah.length - 1 : 0, bawahBelum: !!sc.bawahBelum, bawahAktif: !!sc.bawah, pmiBuka: !!a.pmiBuka } });
+    return Object.assign({}, D, { rows: r, n: r.length, ver: vb[0] + sufiks(sc) + (vb[1] ? '@' + vb[1] : ''), kunci: null, rekon: null }, luar ? { luarSme: luar } : {}, {
+      cakupan: { s: sc.s, npp: sc.npp, nppAktif: !!sc.npp, nppBelum: false, bawah: sc.bawah ? sc.bawah.length - 1 : 0, bawahBelum: !!sc.bawahBelum, bawahAktif: !!sc.bawah, pmiBuka: !!a.pmiBuka, smeSemua: !!luar } });
   };
   const verU = (u) => ver + sufiks(cakupan(u));
   const byId = () => { const m = {}; rows.forEach((r) => { m[r[0]] = r; }); return m; };
@@ -392,7 +394,31 @@ window.DemoAPI = (() => {
     let tampil = ['SME', 'SBP'].filter((s2) => (s2 === 'SBP' ? cakSbp.semua || cakSbp.bawahan : cak.semua) || seg[s2].rows.length);
     if (!tampil.length) { const d0 = peranDef(u.peran).s || aturPeran(u.peran).s; tampil = d0 ? [d0] : ['SME', 'SBP']; }
     return ok({ tgl, per, tahun: th, dasar: { p: dasarP, t: tP[dasarP] || '', kini: false }, kolom: kolom.map((p) => ({ p, t: tP[p] || '' })), seg, tampil,
-      semua: !!cak.semua, admin: u.peran === 'Admin', menghitung: false });
+      semua: !!cak.semua, admin: u.peran === 'Admin', menghitung: false, rinci: kolom.concat([dasarP]).filter((p, i, a) => a.indexOf(p) === i).sort().slice(-13) });   // v1.21
+  }
+  // v1.21: rincian ▲ / ▼ per rekening (demo: dari baris fiktif per tanggal — aturan sama dengan agregatRm)
+  const barisRc = (L) => { const out = {}; L.forEach((x) => { const k = kunciRm(x[27], x[16]); if (!k || x[10] !== 'Aktif') return; const us = users.find((y) => y.npp === k); if (us && perfTutup(us.peran) && x[6] === 'KUR PMI') return; out[x[18] ? 'R:' + x[18] : 'I:' + x[0]] = { k, rek: String(x[18] || ''), nm: x[1], pr: x[6], bd: Math.round(Number(x[8]) || 0) }; }); return out; };
+  function perfRincian(u, d) {
+    const seg = d.seg === 'SBP' ? 'SBP' : 'SME', k = String(d.k || ''), p = String(d.p || '');
+    if (!k || !(p === 'kini' || /^\d{4}-\d{2}$/.test(p))) return fail('Permintaan rincian tidak valid.', 'VALIDATION');
+    const M = perfMovement(u).data, S = M.seg[seg];
+    const keys = k === '*' ? S.rows.map((r) => r.k) : S.rows.some((r) => r.k === k) ? [k] : null;
+    if (!keys) return fail('Data RM ini tidak tersedia untuk akun Anda.', 'FORBIDDEN');
+    const pB = p === 'kini' ? M.per : p, pA = perfGeser(pB, -1);
+    if (!M.rinci.includes(pA) || (p !== 'kini' && !M.rinci.includes(pB))) return fail('Rincian debitur bulan ini belum tersedia.', 'NOT_READY');
+    const tA = akhirBulan(pA), tB = p === 'kini' ? M.tgl : akhirBulan(pB);
+    const A = barisRc(barisTgl(tA, rows)), B = barisRc(p === 'kini' ? ds().rows : barisTgl(tB, rows));
+    const set = new Set(keys), nama = {}; M.seg.SME.rows.concat(M.seg.SBP.rows).forEach((r) => { nama[r.k] = r.nama; });
+    const ring = {}; ['baru', 'naik', 'masuk', 'turun', 'lunas', 'keluar', 'tetap'].forEach((j) => { ring[j] = { n: 0, sel: 0 }; });
+    const out = [];
+    const tambah = (j, a, b, lain) => { const r0 = b || a, sel = (b ? b.bd : 0) - (a ? a.bd : 0); ring[j].n++; ring[j].sel += sel; if (j === 'tetap') return;
+      out.push({ j, rek: r0.rek, nm: r0.nm, pr: r0.pr, a: a ? a.bd : null, b: b ? b.bd : null, sel, rm: keys.length > 1 ? nama[r0.k] || r0.k : '', lk: lain || '', ln: lain ? nama[lain] || lain.replace(/^N:/, '') : '' }); };
+    Object.keys(A).forEach((rk) => { const a = A[rk]; if (!set.has(a.k)) return; const b = B[rk]; if (b && set.has(b.k)) tambah(b.bd > a.bd ? 'naik' : b.bd < a.bd ? 'turun' : 'tetap', a, b); else if (b) tambah('keluar', a, null, b.k); else tambah('lunas', a, null); });
+    Object.keys(B).forEach((rk) => { const b = B[rk]; if (!set.has(b.k)) return; const a = A[rk]; if (a && set.has(a.k)) return; if (a) tambah('masuk', null, b, a.k); else tambah('baru', null, b); });
+    out.sort((x, y) => Math.abs(y.sel) - Math.abs(x.sel));
+    const sum = (L) => Object.values(L).reduce((t, r) => t + (set.has(r.k) ? r.bd : 0), 0);
+    const bdA = sum(A), bdB = sum(B);
+    return ok({ seg, k, nama: k === '*' ? 'Total ' + seg : nama[k] || k, n: keys.length, p, pA, pB, tA, tB, bdA, bdB, sel: bdB - bdA, ring, rows: out });
   }
   // v1.7: kebijakan sandi demo (riwayat & penguncian bertingkat) — sama dengan server
   const SANDI_HARI = 30;
@@ -740,7 +766,8 @@ window.DemoAPI = (() => {
         const t = String(d.tgl || '');
         if (!tglList().includes(t)) return ok({ tgl: t, ada: false, rows: [] });
         const agg = {};
-        dsUntuk(u, t).rows.forEach((r) => { const k = r[6] + '|' + (r[10] === 'Aktif' ? String(r[11]) : 'L'); const a = agg[k] || (agg[k] = [0, 0, 0]); a[0]++; a[1] += +r[7] || 0; a[2] += +r[8] || 0; });
+        const scB = cakupan(u), milikB = !!d.milik && !!scB.npp && !scB.bawah;                  // v1.21: PRM / ARM sesuai NPP
+        dsUntuk(u, t).rows.forEach((r) => { if (milikB && r[27] !== scB.npp) return; const k = r[6] + '|' + (r[10] === 'Aktif' ? String(r[11]) : 'L'); const a = agg[k] || (agg[k] = [0, 0, 0]); a[0]++; a[1] += +r[7] || 0; a[2] += +r[8] || 0; });
         return ok({ tgl: t, ada: true, rows: Object.keys(agg).sort().map((k) => { const p = k.split('|'); return [p[0], p[1]].concat(agg[k]); }) });
       }
       case 'cache.refresh': return ok({ ver, berubah: false }, 'Data sudah paling baru.');
@@ -1132,6 +1159,7 @@ window.DemoAPI = (() => {
       // ----- v1.16 Performance
       case 'performa.data': return perfData(u, d);
       case 'performa.movement': return perfMovement(u);                                       // v1.17
+      case 'performa.rincian': return perfRincian(u, d);                                      // v1.21
       case 'performa.simpan': {
         const k = String(d.k || ''), per = String(d.periode || '');
         if (!/^\d{4}-\d{2}$/.test(per)) return fail('Periode tidak valid.', 'VALIDATION');

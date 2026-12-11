@@ -67,6 +67,37 @@ const UI = (() => {
   const uang = (n, cls = '') => `<td class="num ${cls}"><span class="rp">Rp.</span>${U.num(n)}</td>`;
   const prodSelect = (val, act, semua = 'Semua Produk', kecuali = []) => `<select class="sel" data-act="${act}"><option value="">${semua}</option>${S.produk.filter((p) => !kecuali.includes(p.kode)).map((p) => `<option value="${esc(p.kode)}" ${val === p.kode ? 'selected' : ''}>${esc(p.kode)}</option>`).join('')}</select>`;
   const bisaKirim = () => App.boleh('blast');
+  /**
+   * v1.21 — Filter produk PILIH BANYAK (mis. BCM + SCF + KPP SUPPLY + CCC). Nilai disimpan sebagai teks "BCM|SCF|…"
+   * ('' = semua produk) sehingga tautan lama berisi 1 produk (mis. dari Dashboard) tetap berlaku.
+   * opsi = [[kode, jumlah]]; act = nama aksi halaman yang menerima teks pilihan baru.
+   */
+  const prodSet = (v) => new Set(String(v || '').split('|').filter(Boolean));
+  const prodLabel = (v, semua = 'Semua Produk') => { const L = [...prodSet(v)]; return !L.length ? semua : L.length <= 3 ? L.join(', ') : L.slice(0, 2).join(', ') + ' +' + (L.length - 2); };
+  function prodMulti(val, act, opsi, semua = 'Semua Produk') {
+    const set = prodSet(val), tot = opsi.reduce((t, x) => t + (x[1] || 0), 0);
+    return `<details class="msel${set.size ? ' on' : ''}" data-msel="${esc(act)}"><summary class="sel msel-s" aria-label="Filter produk: ${esc(prodLabel(val, semua))}"><span class="msel-l">${esc(prodLabel(val, semua))}</span>${set.size > 1 ? `<em class="msel-n">${set.size}</em>` : ''}</summary>
+      <div class="msel-p" role="group" aria-label="Pilih satu atau beberapa produk">
+        <label class="msel-o msel-all"><input type="checkbox" data-act="${esc(act)}" data-v="" ${set.size ? '' : 'checked'}><span>${esc(semua)}</span><em>${U.num(tot)}</em></label>
+        ${opsi.map(([k, n]) => `<label class="msel-o"><input type="checkbox" data-act="${esc(act)}" data-v="${esc(k)}" ${set.has(k) ? 'checked' : ''}><i style="--c:${warnaProd(k)}"></i><span>${esc(k)}</span><em>${U.num(n || 0)}</em></label>`).join('')}
+        <small class="msel-k muted">Centang lebih dari satu produk untuk menggabungkan.</small></div></details>`;
+  }
+  /** Klik kotak centang di prodMulti → teks pilihan baru (tampilan tombol diperbarui di tempat, panel tetap terbuka). */
+  function prodMultiUbah(el) {
+    const box = el.closest('.msel');
+    const semuaCb = box.querySelector('input[data-v=""]');
+    let L;
+    if (!el.dataset.v) { box.querySelectorAll('input[data-v]:not([data-v=""])').forEach((x) => { x.checked = false; }); L = []; }
+    else L = [...box.querySelectorAll('input[data-v]:not([data-v=""])')].filter((x) => x.checked).map((x) => x.dataset.v);
+    semuaCb.checked = !L.length;
+    const v = L.join('|'), lbl = box.querySelector('.msel-l'), semua = semuaCb.parentElement.querySelector('span').textContent;
+    lbl.textContent = prodLabel(v, semua);
+    box.querySelector('summary').setAttribute('aria-label', 'Filter produk: ' + prodLabel(v, semua));
+    box.classList.toggle('on', L.length > 0);
+    const n = box.querySelector('.msel-n');
+    if (L.length > 1) { if (n) n.textContent = L.length; else lbl.insertAdjacentHTML('afterend', `<em class="msel-n">${L.length}</em>`); } else if (n) n.remove();
+    return v;
+  }
   /** Mitra KUR PMI: nama PT dicocokkan tanpa membedakan huruf/tanda baca & awalan "PT". */
   const normPt = (v) => String(v || '').toLowerCase().replace(/^\s*p\.?\s*t\.?\s+/, '').replace(/[^a-z0-9]/g, '');
   function daftarPt() {
@@ -140,10 +171,13 @@ const UI = (() => {
     if (m) return String(Math.round(+m[1].replace(',', '.') * 12));
     return t;
   }
-  return { prod, kol, status, jtInfo, logStatus, delta, kpi, head, pager, th, urut, halaman, uang, prodSelect, bisaKirim, snapBanner, chipsFilter, warnaProd, normPt, daftarPt, grupPt, namaPt, kontak, unduhBtn, unduhPilih, jwBulan, rpT, sibuk, bingkai };
+  return { prod, kol, status, jtInfo, logStatus, delta, kpi, head, pager, th, urut, halaman, uang, prodSelect, prodMulti, prodMultiUbah, prodSet, prodLabel, bisaKirim, snapBanner, chipsFilter, warnaProd, normPt, daftarPt, grupPt, namaPt, kontak, unduhBtn, unduhPilih, jwBulan, rpT, sibuk, bingkai };
 })();
 
 /** Delegasi event per halaman: data-act → handler di Pages[x].act */
+// v1.21: panel filter produk pilih-banyak ditutup saat klik di luar / Esc
+document.addEventListener('click', (e) => { document.querySelectorAll('details.msel[open]').forEach((d) => { if (!d.contains(e.target)) d.open = false; }); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('details.msel[open]').forEach((d) => { d.open = false; const s = d.querySelector('summary'); if (s) s.focus(); }); });
 function pasangAksi(root, page) {
   const go = (e, tipe) => {
     const el = e.target.closest('[data-act]');
@@ -228,20 +262,20 @@ Pages.dashboard = {
     const { esc, ic } = U;
     const f = S.f.dash || (S.f.dash = { pr: 'ALL', mode: 'rp' });
     const p = S.periode, live = p === S.periodeIni, prev = U.periodeGeser(p, -1);
-    const A = M.agregat(p, f.pr);
-    let B = M.agregat(prev, f.pr), bLbl = 'bulan lalu', bSumber = B ? 'Bulan lalu' : '', bMuat = false;
+    const A = MD.agregat(p, f.pr);
+    let B = MD.agregat(prev, f.pr), bLbl = 'bulan lalu', bSumber = B ? 'Bulan lalu' : '', bMuat = false;
     // v1.10: snapshot bulan lalu belum ada → pembanding dari tanggal base data posisi akhir bulan lalu (Tgl_Data di database)
     if (!B && live) {
       const bd = this.banding();
       if (bd && bd.ada) {
-        B = M.agregatBaris(bd.rows, f.pr);
+        B = MD.agregatBaris(bd.rows, f.pr);
         if (B) {
           bSumber = 'Posisi ' + U.tgl(bd.tgl, true);
           if (bd.tgl.slice(0, 7) >= (App.tglAktif() || S.hariIni || '').slice(0, 7)) bLbl = 'posisi ' + U.tgl(bd.tgl, true);   // belum ada data bulan lalu → awal bulan ini
         }
       } else if (bd === null) bMuat = true;
     }
-    const K = live ? M.kpi(f.pr) : null;
+    const K = live ? MD.kpi(f.pr) : null;
     const jh = Number(S.setting.JT_HARI) || 30;
     const prodNama = f.pr === 'ALL' ? `Semua Produk (${S.produk.length})` : f.pr;
     const actions = `
@@ -257,11 +291,11 @@ Pages.dashboard = {
     const pl = U.rpParts(A.plafon), bk = U.rpParts(A.baki);
     const util = A.plafon ? A.baki / A.plafon * 100 : 0;
     h += `<section class="grid g3">` +
-      UI.kpi({ icon: 'users', c: '#8B5CF6', label: 'Jumlah Debitur', v: U.num(A.n), unit: 'Debitur', badge: UI.delta(B ? M.delta(A.n, B.n) : null), foot: ['Aktif • Lunas', `${U.num(A.aktif)} • ${U.num(A.lunas)}`], tip: B ? `${bSumber}: ${U.num(B.n)} debitur` : bMuat ? 'Memuat data bulan lalu…' : 'Belum ada data bulan lalu' }) +
-      UI.kpi({ icon: 'wallet', c: '#F43F7A', label: 'Total Maks Kredit', v: esc(pl.a), unit: pl.u, badge: UI.delta(B ? M.delta(A.plafon, B.plafon) : null), tip: B ? `${bSumber}: ${U.rpS(B.plafon)}` : '',
+      UI.kpi({ icon: 'users', c: '#8B5CF6', label: 'Jumlah Debitur', v: U.num(A.n), unit: 'Debitur', badge: UI.delta(B ? MD.delta(A.n, B.n) : null), foot: ['Aktif • Lunas', `${U.num(A.aktif)} • ${U.num(A.lunas)}`], tip: B ? `${bSumber}: ${U.num(B.n)} debitur` : bMuat ? 'Memuat data bulan lalu…' : 'Belum ada data bulan lalu' }) +
+      UI.kpi({ icon: 'wallet', c: '#F43F7A', label: 'Total Maks Kredit', v: esc(pl.a), unit: pl.u, badge: UI.delta(B ? MD.delta(A.plafon, B.plafon) : null), tip: B ? `${bSumber}: ${U.rpS(B.plafon)}` : '',
         foot: [bLbl === 'bulan lalu' ? 'Perubahan vs bulan lalu' : 'Perubahan vs ' + bLbl, B ? (A.plafon - B.plafon >= 0 ? '+' : '') + U.rpS(A.plafon - B.plafon) : bMuat ? '<span class="muted">memuat…</span>' : '—', B && A.plafon >= B.plafon ? 'pos' : B ? 'neg' : ''] }) +
-      UI.kpi({ icon: 'bank', c: '#3B82F6', label: 'Total Baki Debet (OS)', v: esc(bk.a), unit: bk.u, badge: UI.delta(B ? M.delta(A.baki, B.baki) : null), foot: ['Utilisasi kredit', U.pct(util) + ' dari maks kredit'] }) +
-      UI.kpi({ icon: 'ok', c: '#16A34A', label: 'Kredit Lunas', v: U.num(A.lunas), unit: 'Debitur', badge: UI.delta(B ? M.delta(A.lunas, B.lunas) : null), foot: K ? ['Total maks kredit lunas', U.rpS(K.plLunas), 'pos'] : ['Sumber', 'Snapshot'] }) +
+      UI.kpi({ icon: 'bank', c: '#3B82F6', label: 'Total Baki Debet (OS)', v: esc(bk.a), unit: bk.u, badge: UI.delta(B ? MD.delta(A.baki, B.baki) : null), foot: ['Utilisasi kredit', U.pct(util) + ' dari maks kredit'] }) +
+      UI.kpi({ icon: 'ok', c: '#16A34A', label: 'Kredit Lunas', v: U.num(A.lunas), unit: 'Debitur', badge: UI.delta(B ? MD.delta(A.lunas, B.lunas) : null), foot: K ? ['Total maks kredit lunas', U.rpS(K.plLunas), 'pos'] : ['Sumber', 'Snapshot'] }) +
       UI.kpi({ icon: 'calclock', c: '#EA580C', label: `Jatuh Tempo ≤ ${jh} Hari`, v: K ? U.num(K.jt) : '—', unit: K ? 'Debitur' : '', vcls: 'warn', badge: K && K.jt ? `<span class="badge-w">${ic('alert', 12)} Perlu tindakan</span>` : '', foot: K ? ['Angsuran tertagih', U.rpS(K.jtAn)] : ['Tersedia untuk', 'periode berjalan'],
         // v1.10: klik → Daftar Debitur yang akan jatuh tempo (≤ N hari, per rekening — jumlahnya sama dengan kartu ini)
         href: K && K.jt ? '#/debitur?dari=dash&jt=' + jh + (f.pr && f.pr !== 'ALL' ? '&pr=' + encodeURIComponent(f.pr) : '') : '', aria: K ? `Lihat ${U.num(K.jt)} debitur jatuh tempo ≤ ${jh} hari` : '',
@@ -270,7 +304,7 @@ Pages.dashboard = {
       `</section>`;
 
     // --- grafik per produk & donut
-    const pp = live ? M.perProduk() : S.produk.map((x) => Object.assign({ kode: x.kode, nama: x.nama, warna: x.warna }, (A.pp && A.pp[x.kode]) || { n: 0, plafon: 0, baki: 0 }));
+    const pp = live ? MD.perProduk() : S.produk.map((x) => Object.assign({ kode: x.kode, nama: x.nama, warna: x.warna }, (A.pp && A.pp[x.kode]) || { n: 0, plafon: 0, baki: 0 }));
     const totBaki = pp.reduce((s, x) => s + x.baki, 0), totPl = pp.reduce((s, x) => s + x.plafon, 0);
     const ppG = this.urutGrafik(this.gabungSme(pp, live));   // v1.7: segmen SME digabung jadi BCM; v1.10: urutan BCM, BWU, CCC, KUR, KPP DEMAND, KUR PMI
     const cats = ppG.map((x) => f.mode === 'n'
@@ -298,12 +332,12 @@ Pages.dashboard = {
     h += `<section class="ribbon" style="--n:${pp.length <= 6 ? pp.length : Math.ceil(pp.length / 2)}">${pp.map((x) => {
       const bp = B && B.pp ? B.pp[x.kode] : null;
       const icn = { BCM: 'briefcase', SCF: 'link2', 'KPP SUPPLY': 'truck', CCC: 'card', BWU: 'store', KUR: 'building', 'KPP DEMAND': 'factory', 'KUR PMI': 'plane' }[x.kode] || 'layers';
-      return `<button class="card rb" data-act="prod" data-v="${esc(x.kode)}" style="--c:${x.warna}" title="${esc(x.nama)} — ${esc(U.rp(x.baki))}"><span class="rb-ic">${ic(icn, 18)}</span><span class="rb-t"><span class="rb-h"><b>${esc(x.kode)}</b>${bp ? UI.delta(M.delta(x.baki, bp.baki)) : ''}</span><b class="rb-v tnum">${U.rpS(x.baki)}</b><small class="tnum">${U.num(x.n)} debitur</small></span></button>`;
+      return `<button class="card rb" data-act="prod" data-v="${esc(x.kode)}" style="--c:${x.warna}" title="${esc(x.nama)} — ${esc(U.rp(x.baki))}"><span class="rb-ic">${ic(icn, 18)}</span><span class="rb-t"><span class="rb-h"><b>${esc(x.kode)}</b>${bp ? UI.delta(MD.delta(x.baki, bp.baki)) : ''}</span><b class="rb-v tnum">${U.rpS(x.baki)}</b><small class="tnum">${U.num(x.n)} debitur</small></span></button>`;
     }).join('')}</section>`;
 
     // --- prioritas tindakan
     if (live) {
-      const top = M.risiko(f.pr).slice().sort((a, b) => b.kurang - a.kurang).slice(0, 5);
+      const top = MD.risiko(f.pr).slice().sort((a, b) => b.kurang - a.kurang).slice(0, 5);
       h += `<section class="card tbl-card">
         <div class="card-h pad"><div><h3>${ic('alert', 19, 'neg')} Prioritas Tindakan: Debitur Berisiko Menunggak</h3><p>Kekurangan saldo terbesar pada rekening autodebet menjelang jatuh tempo angsuran</p></div>
         <div class="row-g">${UI.bisaKirim() && nRisk ? `<button class="btn btn-soft" data-act="blastRisk">${ic('send', 16)} Kirim pengingat massal (${U.num(nRisk)})</button>` : ''}</div></div>
@@ -320,12 +354,13 @@ Pages.dashboard = {
   banding() {
     const t = S.ds && S.ds.tglBase;
     if (!t || !S.ds.tgl || t >= S.ds.tgl) return undefined;
-    const k = String(S.ds.ver || '').split('@')[0] + '@' + t;
+    const milik = S.DN && S.DN !== S.D;                                  // v1.21: PRM / ARM → pembanding sesuai NPP
+    const k = String(S.ds.ver || '').split('@')[0] + '@' + t + (milik ? '|m' : '');
     const c = BANDING.get(k);
     if (c) return c;
     if (!BANDING.muat.has(k)) {
       BANDING.muat.add(k);
-      Api.call('data.banding', { tgl: t }, { timeout: 90000 }).then((r) => {
+      Api.call('data.banding', milik ? { tgl: t, milik: 1 } : { tgl: t }, { timeout: 90000 }).then((r) => {
         BANDING.muat.delete(k);
         if (!r || (!r.success && r.code === 'NET')) return;         // jaringan putus → dicoba lagi saat Dashboard dibuka berikutnya
         BANDING.set(k, r.success ? r.data : { tgl: t, ada: false, rows: [] });
@@ -350,7 +385,7 @@ Pages.dashboard = {
     if (live) {
       const sme = (d) => d.sg === 'SME' || (!d.sg && SME_KODE.includes(d.pr));
       const ccc = { n: 0, aktif: 0, plafon: 0, baki: 0, risiko: 0 };
-      S.D.forEach((d) => {
+      (S.DN || S.D).forEach((d) => {                                // v1.21: PRM / ARM → sesuai NPP
         if (!sme(d) && d.pr !== 'CCC') return;
         const t = sme(d) ? g : ccc;
         t.n++; t.plafon += d.pl; t.baki += d.bd; if (d.aktif) t.aktif++; if (d.risiko) t.risiko++;
@@ -376,7 +411,7 @@ Pages.dashboard = {
       if (seg) { location.hash = '#/debitur?seg=' + seg + '&pr=' + encodeURIComponent(k); return; }
       S.f.deb = Object.assign(S.f.deb || {}, { pr: k, hal: 1 }); location.hash = '#/debitur';
     },
-    blastRisk: () => App.blastKe(M.risiko(S.f.dash.pr).map((d) => d.id), 'Dashboard — debitur berisiko')
+    blastRisk: () => App.blastKe(MD.risiko(S.f.dash.pr).map((d) => d.id), 'Dashboard — debitur berisiko')
   }
 };
 
@@ -546,10 +581,18 @@ Pages.debitur = {
     const seg = SEG.milikku().includes(p.seg) ? p.seg : '';
     return { seg, pr: seg && p.pr && SEG.produk(seg).includes(p.pr) ? p.pr : '' };
   },
+  /** v1.21: sumber baris per segmen — SME untuk BBM / SME Credit Risk / Branch Manager = bawahan + SME lainnya (lihat saja);
+   *  PRM / ARM = debitur ber-NPP miliknya (KUR PMI PRM lain tetap di sub-menu KUR PMI). Peran lain = S.D (tidak berubah). */
+  sumber(seg) {
+    if (seg === 'SME' && S.DL && S.DL.length) return S.D.concat(S.DL);
+    return S.DN || S.D;
+  },
+  /** Super Admin saja yang memakai filter Unit (v1.21). */
+  adaUnit() { return !!S.me && S.me.peran === 'Admin'; },
   dasar() {
     if (this.mode === 'pmi') return S.D.filter((d) => d.pr === KODE_PMI);
     const r = this.rute();
-    let L = S.D;
+    let L = this.sumber(r.seg);
     if (r.seg) L = L.filter((d) => SEG.masuk(d, r.seg));
     if (r.pr) L = L.filter((d) => d.pr === r.pr);
     return L;
@@ -560,8 +603,8 @@ Pages.debitur = {
     const q = (f.q || '').trim().toLowerCase(), h = S.hariIni;
     if (this.mode === 'pmi' && f.pt) { const pt = this.petaPt(); L = L.filter((d) => UI.grupPt(d, pt) === f.pt); }
     if (this.mode === 'pmi' && f.bt) L = L.filter((d) => (f.bt === '__kosong' ? !d.bt : d.bt === f.bt));
-    if (f.pr && this.mode !== 'pmi' && !this.rute().pr) L = L.filter((d) => d.pr === f.pr);
-    if (f.un) L = L.filter((d) => (f.un === '__kosong' ? !d.un : d.un === f.un));
+    if (f.pr && this.mode !== 'pmi' && !this.rute().pr) { const ps = UI.prodSet(f.pr); L = L.filter((d) => ps.has(d.pr)); }   // v1.21: pilih banyak
+    if (f.un && this.adaUnit()) L = L.filter((d) => (f.un === '__kosong' ? !d.un : d.un === f.un));
     if (f.st) L = L.filter((d) => d.st === f.st);
     if (f.kol) L = L.filter((d) => (f.kol === 'npl' ? d.kol >= 3 : d.kol === +f.kol));
     if (f.jt === 'lewat') L = L.filter((d) => d.aktif && d.dd !== null && d.dd < 0);
@@ -617,8 +660,8 @@ Pages.debitur = {
     const jt = { lewat: 'Lewat jatuh tempo', bulan: 'JT bulan ini', rentang: `JT ${f.dari ? U.tgl(f.dari) : '…'} – ${f.sampai ? U.tgl(f.sampai) : '…'}` }[f.jt] || (/^\d+$/.test(f.jt || '') ? `JT ≤ ${f.jt} hari` : '');
     const out = [];
     if (f.q) out.push(['Cari: “' + f.q + '”', 'q']);
-    if (f.pr && this.mode !== 'pmi' && !this.rute().pr) out.push(['Produk: ' + f.pr, 'pr']);
-    if (f.un) out.push(['Unit: ' + (f.un === '__kosong' ? 'belum diisi' : SEG.namaUnit(f.un)), 'un']);
+    if (f.pr && this.mode !== 'pmi' && !this.rute().pr) out.push(['Produk: ' + [...UI.prodSet(f.pr)].join(', '), 'pr']);
+    if (f.un && this.adaUnit()) out.push(['Unit: ' + (f.un === '__kosong' ? 'belum diisi' : SEG.namaUnit(f.un)), 'un']);
     if (f.pt && this.mode === 'pmi') out.push(['PT: ' + this.namaGrup(f.pt), 'pt']);
     if (f.bt && this.mode === 'pmi') out.push(['Batch: ' + (f.bt === '__kosong' ? 'belum ada' : f.bt), 'bt']);
     if (f.st) out.push(['Status: ' + f.st, 'st']);
@@ -637,9 +680,10 @@ Pages.debitur = {
   subNav(actions = '') {
     const { esc, ic } = U;
     const r = this.rute(), segs = SEG.milikku();
-    const n = (seg, pr) => S.D.filter((d) => (!seg || SEG.masuk(d, seg)) && (!pr || d.pr === pr)).length;
+    // v1.21: jumlah mengikuti sumber baris tiap segmen (SME lainnya / milik NPP); KUR PMI = semua KUR PMI (sub-menu KUR PMI)
+    const n = (seg, pr) => (pr === KODE_PMI ? S.D : this.sumber(seg)).filter((d) => (!seg || SEG.masuk(d, seg)) && (!pr || d.pr === pr)).length;
     const seg = r.seg || (segs.length === 1 ? segs[0] : '');
-    let h = `<nav class="subnav segnav" aria-label="Segmen debitur">${segs.length > 1 ? `<a href="#/debitur" class="${!r.seg ? 'on' : ''}">${ic('users', 16)}<span>Semua</span><em>${U.num(S.D.length)}</em></a>` : ''}
+    let h = `<nav class="subnav segnav" aria-label="Segmen debitur">${segs.length > 1 ? `<a href="#/debitur" class="${!r.seg ? 'on' : ''}">${ic('users', 16)}<span>Semua</span><em>${U.num(this.sumber('').length)}</em></a>` : ''}
       ${segs.map((g) => `<a href="#/debitur?seg=${g}" class="${r.seg === g && !r.pr ? 'on' : r.seg === g ? 'in' : ''}">${ic(g === 'SME' ? 'building' : 'store', 16)}<span>${esc(SEG.NAMA[g])}</span><em>${U.num(n(g))}</em></a>`).join('')}</nav>`;
     if (actions) h = `<div class="seg-row">${h}<div class="ph-a seg-a">${actions}</div></div>`;
     if (seg) {
@@ -702,10 +746,10 @@ Pages.debitur = {
     h += this.bannerKunci();
     if (pmi) h += this.infoSumber() + this.chipsPt(f);
     h += `<div class="card fbar col">
-      <div class="fgrid${pmi ? ' pmi' : ''}">
+      <div class="fgrid${pmi ? ' pmi' : ''}${this.adaUnit() ? '' : ' nu'}">
         <div class="inp-ic f4">${ic('search', 16)}<input type="search" id="debQ" data-act="q" placeholder="Cari nama, rek, CIF, kontak, no. HP…  (tekan /)" value="${esc(f.q)}"></div>
         ${pmi ? this.pilihBatch(f) : r.pr ? `<select class="sel" disabled><option>Produk: ${esc(r.pr)}</option></select>` : this.pilihProduk(f, r)}
-        ${this.pilihUnit(f)}
+        ${this.adaUnit() ? this.pilihUnit(f) : ''}
         <select class="sel" data-act="st"><option value="">Semua Status</option><option value="Aktif" ${f.st === 'Aktif' ? 'selected' : ''}>Status: Aktif</option><option value="Lunas" ${f.st === 'Lunas' ? 'selected' : ''}>Status: Lunas</option></select>
         <select class="sel" data-act="kol"><option value="">Semua Kol (1–5)</option>${[1, 2, 3, 4, 5].map((k) => `<option value="${k}" ${String(f.kol) === String(k) ? 'selected' : ''}>Kol. ${k} (${KOL[k].n})</option>`).join('')}<option value="npl" ${f.kol === 'npl' ? 'selected' : ''}>Kol. 3–5 (NPL)</option></select>
         <select class="sel" data-act="jt"><option value="">Semua jatuh tempo</option><option value="lewat" ${f.jt === 'lewat' ? 'selected' : ''}>Lewat jatuh tempo</option><option value="7" ${f.jt === '7' ? 'selected' : ''}>≤ 7 hari ke depan</option><option value="30" ${f.jt === '30' ? 'selected' : ''}>≤ 30 hari ke depan</option>${/^\d+$/.test(f.jt || '') && f.jt !== '7' && f.jt !== '30' ? `<option value="${esc(f.jt)}" selected>≤ ${esc(f.jt)} hari ke depan</option>` : ''}<option value="bulan" ${f.jt === 'bulan' ? 'selected' : ''}>Bulan ini</option><option value="rentang" ${f.jt === 'rentang' ? 'selected' : ''}>Rentang tanggal…</option></select>
@@ -731,7 +775,8 @@ Pages.debitur = {
     const pc = (n) => (akt.length ? U.pct(n / akt.length * 100) : '0%');
     const rows = UI.halaman(L, f);
     const terpilih = (d) => this.idsDari(d).every((id) => S.sel.deb.has(id));
-    const allSel = rows.length && rows.every(terpilih);
+    const rsPilih = rows.filter((d) => !d.luar);                          // v1.21: baris di luar bawahan = lihat saja
+    const allSel = rsPilih.length && rsPilih.every(terpilih);
     const kirim = UI.bisaKirim(), pmi = this.mode === 'pmi';
     const area = document.getElementById('debArea');
     if (!area) return;
@@ -747,29 +792,31 @@ Pages.debitur = {
         ${kotakKol(k[2], 'Perhatian (Kol. 2)', KOL[2].c, 'eye', 'k2')}
         ${kotakKol(k.npl, 'NPL / Macet (Kol. 3–5)', KOL[5].c, 'alert', 'k5')}</div>
       <div class="card tbl-card">
-        <div class="bbar">${kirim ? `<label class="chk"><input type="checkbox" data-act="selPage" ${allSel ? 'checked' : ''}><span>Pilih semua (${rows.length} di halaman ini)</span></label>
+        <div class="bbar">${kirim ? `<label class="chk"><input type="checkbox" data-act="selPage" ${allSel ? 'checked' : ''}><span>Pilih semua (${rsPilih.length} di halaman ini)</span></label>
           ${L.length > rows.length ? `<button class="btn-link sm" data-act="selAll">Pilih semua ${U.num(L.length)} hasil filter</button>` : ''}
           ${S.sel.deb.size ? `<button class="btn-link sm" data-act="selNone">Batal pilih</button>` : ''}` : `<span class="muted">${ic('eye', 14)} Mode lihat saja</span>`}
           <span class="sp"></span>
-          ${f.un || S.setting.NAMA_CABANG ? `<span class="muted hide-m">${ic('mappin', 13)} Unit: <b class="tx">${esc(f.un ? (f.un === '__kosong' ? 'belum diisi' : SEG.namaUnit(f.un)) : S.setting.NAMA_CABANG)}</b></span>` : ''}
+          ${(f.un && this.adaUnit()) || S.setting.NAMA_CABANG ? `<span class="muted hide-m">${ic('mappin', 13)} Unit: <b class="tx">${esc(f.un && this.adaUnit() ? (f.un === '__kosong' ? 'belum diisi' : SEG.namaUnit(f.un)) : S.setting.NAMA_CABANG)}</b></span>` : ''}
           ${kirim ? `<button class="btn btn-sm btn-secondary" data-act="blastSel" ${S.sel.deb.size ? '' : 'disabled'}>${ic('send', 14)} Blast terpilih (${U.num(S.sel.deb.size)})</button>` : ''}
           <button class="btn btn-sm btn-secondary" data-act="cetak">${ic('print', 14)} Cetak</button></div>
         ${L.length ? `<div class="tbl-wrap"><table class="tbl tbl-deb"><thead><tr>${kirim ? '<th class="c w1"><span class="sr">Pilih</span></th>' : ''}
           ${UI.th('Nama Debitur', 'nm', f, 'stick-h')}${UI.th('Rek Pinjaman', 'rp', f)}${UI.th('Rek Afil', 'ra', f)}${pmi ? UI.th('Batch', 'bt', f) + UI.th('Jangka Waktu', 'jw', f) : UI.th('Produk', 'pr', f, 'c')}${UI.th('Maks Kredit', 'pl', f, 'num')}${UI.th('Baki Debet', 'bd', f, 'num')}${UI.th('Angsuran', 'an', f, 'num')}${UI.th('Saldo Blokir', 'sb', f, 'num')}${UI.th('Saldo Akhir', 'sa', f, 'num')}${UI.th('Jatuh Tempo', 'jt', f)}${UI.th('Kol', 'kol', f, 'c')}${UI.th('Status', 'st', f, 'c')}<th class="c">Aksi</th></tr></thead><tbody>
-          ${rows.map((d) => `<tr class="${d.aktif ? '' : 'row-off'} ${terpilih(d) ? 'row-sel' : ''} ${d.grup ? 'row-grup' : ''}">${kirim ? `<td class="c"><input type="checkbox" data-act="sel" data-id="${esc(this.idsDari(d).join('|'))}" ${terpilih(d) ? 'checked' : ''} aria-label="Pilih ${esc(d.nm)}"></td>` : ''}
-            <td class="stick"><div class="ent"><span class="avatar xs" style="--c:${UI.warnaProd(d.pr)}">${esc(U.inisial(d.nm))}</span><div><button class="lnk" data-detail="${esc(d.id)}"><b>${esc(d.nm)}</b></button>${d.grup ? `<span class="tag t-rek" title="CIF ${esc(d.cif)} memiliki ${d.grup.length} rekening pinjaman — klik nama untuk rinciannya">${d.grup.length} rekening</span>` : ''}${UI.kontak(d)}</div></div></td>
+          ${rows.map((d) => `<tr class="${d.aktif ? '' : 'row-off'} ${terpilih(d) ? 'row-sel' : ''} ${d.grup ? 'row-grup' : ''}">${kirim ? `<td class="c">${d.luar ? '' : `<input type="checkbox" data-act="sel" data-id="${esc(this.idsDari(d).join('|'))}" ${terpilih(d) ? 'checked' : ''} aria-label="Pilih ${esc(d.nm)}">`}</td>` : ''}
+            <td class="stick"><div class="ent"><span class="avatar xs" style="--c:${UI.warnaProd(d.pr)}">${esc(U.inisial(d.nm))}</span><div><button class="lnk" data-detail="${esc(d.id)}"><b>${esc(d.nm)}</b></button>${d.grup ? `<span class="tag t-rek" title="CIF ${esc(d.cif)} memiliki ${d.grup.length} rekening pinjaman — klik nama untuk rinciannya">${d.grup.length} rekening</span>` : ''}${d.luar ? `<span class="tag t-luar" title="Debitur RM di luar bawahan Anda — lihat saja">di luar bawahan</span>` : ''}${UI.kontak(d)}</div></div></td>
             <td class="rek tnum">${d.rek ? esc(d.rek) : '<span class="muted">—</span>'}${d.grup ? `<small class="rek-more">+${d.grup.length - 1} rek</small>` : ''}</td><td class="rek tnum">${esc(d.ra)}${d.nRa > 1 ? `<small class="rek-more">+${d.nRa - 1}</small>` : ''}</td>
             ${pmi ? `<td class="nw">${d.bt ? esc(d.bt) : '<span class="muted">—</span>'}</td><td class="nw tnum">${d.jw ? esc(UI.jwBulan(d.jw)) : '<span class="muted">—</span>'}</td>` : `<td class="c">${d.prs ? d.prs.map((x) => UI.prod(x)).join(' ') : UI.prod(d.pr)}</td>`}<td class="num muted"${UI.rpT(d.pl)}>${U.rpJt(d.pl)}</td><td class="num b ${d.kol === 5 ? 'neg' : ''}"${UI.rpT(d.bd)}>${U.rpJt(d.bd)}</td><td class="num"${UI.rpT(d.an)}>${U.rpJt(d.an)}</td>
             <td class="num ${d.fBlokir ? 'neg b' : ''}"${d.sb === null || d.sb === undefined ? '' : UI.rpT(d.sb)}>${d.sb === null || d.sb === undefined ? (d.aktif ? '<span class="neg">Kosong</span>' : '') : U.rpJt(d.sb)}</td><td class="num ${d.fSaldo ? 'neg b' : ''}"${UI.rpT(d.sa)}>${U.rpJt(d.sa)}</td>
             <td><b class="dt">${U.tgl2(d.jt)}</b>${UI.jtInfo(d)}</td><td class="c">${d.aktif ? UI.kol(d.kol, true) : ''}</td><td class="c">${UI.status(d.st)}</td>
-            <td class="c"><div class="acts">${kirim && d.aktif ? `<button class="btn-icon sm pos" data-wa="${esc(d.idWa || d.id)}" title="Kirim WA" ${d.wv && !d.oo ? '' : 'disabled'}>${ic('chat', 15)}</button>` : ''}<button class="btn-icon sm" data-detail="${esc(d.id)}" title="Detail">${ic('eye', 15)}</button></div></td></tr>`).join('')}
+            <td class="c"><div class="acts">${kirim && d.aktif && !d.luar ? `<button class="btn-icon sm pos" data-wa="${esc(d.idWa || d.id)}" title="Kirim WA" ${d.wv && !d.oo ? '' : 'disabled'}>${ic('chat', 15)}</button>` : ''}<button class="btn-icon sm" data-detail="${esc(d.id)}" title="Detail">${ic('eye', 15)}</button></div></td></tr>`).join('')}
           </tbody></table></div>${UI.pager(L.length, f.hal, f.per)}` : App.kosong('search', 'Tidak ada debitur yang cocok', 'Ubah kata kunci atau reset filter.')}
       </div>`;
   },
   pilihProduk(f, r) {
-    const { esc } = U;
+    // v1.21: pilih banyak produk (mis. BCM, SCF, KPP SUPPLY & CCC) — jumlah per produk dari daftar dasar halaman ini
     const L = r.seg ? SEG.produk(r.seg) : S.produk.map((p) => p.kode);
-    return `<select class="sel" data-act="pr"><option value="">${r.seg ? 'Semua Produk ' + esc(SEG.NAMA[r.seg]) : 'Semua Produk'}</option>${L.map((k) => `<option value="${esc(k)}" ${f.pr === k ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select>`;
+    const base = this.dasar(), n = {};
+    base.forEach((d) => { n[d.pr] = (n[d.pr] || 0) + 1; });
+    return UI.prodMulti(f.pr, 'prM', L.map((k) => [k, n[k] || 0]), r.seg ? 'Semua Produk ' + SEG.NAMA[r.seg] : 'Semua Produk');
   },
   /** v1.3: daftar batch KUR PMI (dari spreadsheet KUR PMI) untuk filter. */
   pilihBatch(f) {
@@ -833,6 +880,7 @@ Pages.debitur = {
     unduhPilih: (el) => UI.unduhPilih(el, (j) => PD().ekspor(j)),           // v1.9: 1 tombol Unduh → Excel / PDF
     q: (el) => { const f = PD().f(); f.q = el.value; f.hal = 1; PD().segar(); },
     pr: (el) => { const f = PD().f(); f.pr = el.value; f.hal = 1; PD().segar(); },
+    prM: (el) => { const f = PD().f(); f.pr = UI.prodMultiUbah(el); f.hal = 1; PD().segar(); },          // v1.21
     st: (el) => { const f = PD().f(); f.st = el.value; f.hal = 1; PD().segar(); },
     kol: (el) => { const f = PD().f(); f.kol = el.value; f.hal = 1; PD().segar(); },
     jt: (el) => { const f = PD().f(); f.jt = el.value; f.hal = 1; App.render({ tetap: true }); },
@@ -849,8 +897,8 @@ Pages.debitur = {
     hal: (el) => { PD().f().hal = +el.dataset.v; PD().segar(); document.getElementById('debArea').scrollIntoView({ block: 'start', behavior: 'smooth' }); },
     per: (el) => { const f = PD().f(); f.per = +el.value; f.hal = 1; PD().segar(); },
     sel: (el) => { el.dataset.id.split('|').forEach((id) => (el.checked ? S.sel.deb.add(id) : S.sel.deb.delete(id))); PD().segar(); },
-    selPage: (el) => { const f = PD().f(); UI.halaman(PD().data(f), f).forEach((d) => PD().idsDari(d).forEach((id) => (el.checked ? S.sel.deb.add(id) : S.sel.deb.delete(id)))); PD().segar(); },
-    selAll: () => { PD().data(PD().f()).forEach((d) => PD().idsDari(d).forEach((id) => S.sel.deb.add(id))); PD().segar(); },
+    selPage: (el) => { const f = PD().f(); UI.halaman(PD().data(f), f).forEach((d) => { if (!d.luar) PD().idsDari(d).forEach((id) => (el.checked ? S.sel.deb.add(id) : S.sel.deb.delete(id))); }); PD().segar(); },
+    selAll: () => { PD().data(PD().f()).forEach((d) => { if (!d.luar) PD().idsDari(d).forEach((id) => S.sel.deb.add(id)); }); PD().segar(); },
     selNone: () => { S.sel.deb.clear(); PD().segar(); },
     blastSel: () => App.blastKe(Array.from(S.sel.deb), (PD().mode === 'pmi' ? 'Debitur KUR PMI' : 'Daftar Debitur') + ' — pilihan'),
     cetak: () => PD().ekspor('cetak'),
@@ -875,10 +923,14 @@ Pages['debitur-pmi'] = Object.assign(Object.create(Pages.debitur), { judul: 'Deb
 // ============================================================================
 Pages.risiko = {
   judul: 'Penagihan',
-  f() { const f = S.f.risk = Object.assign({ tab: 'all', sort: 'kurang', pr: '', q: '', hal: 1, per: 10, tpl: '' }, S.f.risk || {}); if (f.pr === 'KUR PMI') f.pr = ''; return f; },
+  f() {
+    const f = S.f.risk = Object.assign({ tab: 'all', sort: 'kurang', pr: '', q: '', hal: 1, per: 10, tpl: '' }, S.f.risk || {});
+    if (f.pr) f.pr = [...UI.prodSet(f.pr)].filter((k) => k !== 'KUR PMI').join('|');                 // v1.8: tanpa KUR PMI
+    return f;
+  },
   data(f) {
     let L = M.tagih();                                       // v1.8: KUR PMI tidak masuk daftar Penagihan
-    if (f.pr) L = L.filter((d) => d.pr === f.pr);
+    if (f.pr) { const ps = UI.prodSet(f.pr); L = L.filter((d) => ps.has(d.pr)); }                     // v1.21: pilih banyak produk
     if (f.tab === 'blokir') L = L.filter((d) => d.fBlokir);
     else if (f.tab === 'saldo') L = L.filter((d) => d.fSaldo);
     else if (f.tab === 'jt') L = L.filter((d) => d.dd !== null && d.dd <= 3);
@@ -910,7 +962,7 @@ Pages.risiko = {
       <div class="card rk"><div class="rk-t"><span class="kpi-ic soft" style="--c:#7C3AED">${ic('calclock', 22)}</span><div class="rk-m"><span class="kpi-l">Jatuh tempo terdekat</span><div class="rk-v">${nextJt ? `<span class="tnum">${+nextJt.jt.slice(8)}</span><small>${U.BLN[+nextJt.jt.slice(5, 7) - 1]} ${nextJt.jt.slice(0, 4)}</small>` : '<small>Tidak ada</small>'}</div></div>${nextJt ? `<span class="badge-w">H-${nextJt.dd}${nextJt.dd <= 3 ? ' urgent' : ''}</span>` : ''}</div>
         <div class="rk-f"><span>Jatuh tempo ≤ 3 hari</span><b class="tnum">${U.num(nJt)} rekening</b></div></div></section>`;
     h += `<div class="card fbar"><div class="tabs">${[['all', 'Semua risiko', all.length], ['blokir', 'Saldo blokir kosong', nBlk], ['saldo', 'Saldo < angsuran', nSal], ['jt', 'Jatuh tempo ≤ 3 hari', nJt]].map((t) => `<button class="tab ${f.tab === t[0] ? 'on' : ''}" data-act="tab" data-v="${t[0]}">${t[1]} <em>${U.num(t[2])}</em></button>`).join('')}</div>
-      <div class="row-g"><div class="inp-ic sm">${ic('search', 15)}<input type="search" data-act="q" placeholder="Cari debitur…" value="${esc(f.q)}"></div>${UI.prodSelect(f.pr, 'pr', 'Semua Produk', ['KUR PMI'])}
+      <div class="row-g"><div class="inp-ic sm">${ic('search', 15)}<input type="search" data-act="q" placeholder="Cari debitur…" value="${esc(f.q)}"></div>${this.pilihProduk(f, all)}
       <label class="sel-wrap">${ic('filter', 15)}<select class="sel plain" data-act="sort"><option value="kurang" ${f.sort === 'kurang' ? 'selected' : ''}>Urutkan: defisit terbesar</option><option value="jt" ${f.sort === 'jt' ? 'selected' : ''}>Urutkan: jatuh tempo terdekat</option><option value="kol" ${f.sort === 'kol' ? 'selected' : ''}>Urutkan: kol tertinggi</option><option value="baki" ${f.sort === 'baki' ? 'selected' : ''}>Urutkan: baki terbesar</option></select></label>
       <div class="dl-g" role="group" aria-label="Unduh data penagihan"><button class="btn btn-secondary btn-sm" data-act="xlsx" title="Unduh Excel (.xlsx)">${ic('xls', 15, 'pos')} Excel</button><button class="btn btn-secondary btn-sm" data-act="pdf" title="Unduh PDF">${ic('pdf', 15, 'neg')} PDF</button><button class="btn btn-secondary btn-sm" data-act="cetak" title="Cetak">${ic('print', 15)} Cetak</button></div></div></div>
       <section class="card tbl-card" id="riskArea"></section>`;
@@ -923,6 +975,12 @@ Pages.risiko = {
       <div class="card c4 pad-l">${Pages.risiko.gw()}</div></section>`;
     if (kirim) h += `<aside class="floatbar ${sel.size ? 'show' : ''}" id="floatbar"></aside>`;
     return App.bannerTgl() + h;
+  },
+  /** v1.21: filter produk pilih banyak (tanpa KUR PMI) + jumlah debitur berisiko per produk. */
+  pilihProduk(f, all) {
+    const n = {};
+    all.forEach((d) => { n[d.pr] = (n[d.pr] || 0) + 1; });
+    return UI.prodMulti(f.pr, 'prM', S.produk.filter((p) => p.kode !== 'KUR PMI').map((p) => [p.kode, n[p.kode] || 0]), 'Semua Produk');
   },
   gw() {
     const { ic } = U;
@@ -963,7 +1021,7 @@ Pages.risiko = {
     const nB = L.filter((d) => d.fBlokir).length, nS = L.filter((d) => d.fSaldo).length;
     return {
       judul: 'Laporan Penagihan', sub: 'Debitur berisiko gagal bayar', satuan: 'debitur', data: L, orientasi: 'landscape', tema: 'tagih', rpJt: true,
-      filter: { all: 'Semua risiko', blokir: 'Saldo blokir kosong', saldo: 'Saldo < angsuran', jt: 'Jatuh tempo ≤ 3 hari' }[f.tab] + (f.pr ? '; Produk ' + f.pr : '') + (f.q ? '; Cari “' + f.q + '”' : ''),
+      filter: { all: 'Semua risiko', blokir: 'Saldo blokir kosong', saldo: 'Saldo < angsuran', jt: 'Jatuh tempo ≤ 3 hari' }[f.tab] + (f.pr ? '; Produk ' + [...UI.prodSet(f.pr)].join(', ') : '') + (f.q ? '; Cari “' + f.q + '”' : ''),
       ringkasan: [['Debitur berisiko', U.num(L.length)], ['Total kekurangan saldo', U.rpJt(L.reduce((a, d) => a + d.kurang, 0))], ['Baki debet terdampak', U.rpJt(L.reduce((a, d) => a + d.bd, 0))],
         ['Saldo blokir kosong', U.num(nB)], ['Saldo < angsuran', U.num(nS)]],
       kolom: Laporan.kolomTagih()
@@ -997,6 +1055,7 @@ Pages.risiko = {
     tab: (el) => { const f = Pages.risiko.f(); f.tab = el.dataset.v; f.hal = 1; App.render({ tetap: true }); },
     q: (el) => { const f = Pages.risiko.f(); f.q = el.value; f.hal = 1; Pages.risiko.segar(); },
     pr: (el) => { const f = Pages.risiko.f(); f.pr = el.value; f.hal = 1; Pages.risiko.segar(); },
+    prM: (el) => { const f = Pages.risiko.f(); f.pr = UI.prodMultiUbah(el); f.hal = 1; Pages.risiko.segar(); },   // v1.21
     sort: (el) => { Pages.risiko.f().sort = el.value; Pages.risiko.segar(); },
     hal: (el) => { Pages.risiko.f().hal = +el.dataset.v; Pages.risiko.segar(); document.getElementById('riskArea').scrollIntoView({ block: 'start', behavior: 'smooth' }); },
     per: (el) => { const f = Pages.risiko.f(); f.per = +el.value; f.hal = 1; Pages.risiko.segar(); },
