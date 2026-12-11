@@ -12,10 +12,14 @@
    - Isian manual lewat jendela "Isi" per baris (Rupiah penuh). Hak lihat & ubah ditentukan server.
      v1.18: BBM, SME Credit Risk & Branch Manager → sub-page SBP hanya PRM / ARM bawahannya.
    - Data dimuat di belakang layar saat aplikasi dibuka (1 panggilan, paralel), disimpan per sesi.
+   - v1.20 (gas-scale-turbo): isian diketik langsung berpemisah ribuan (5.000.000); Simpan = instan
+     (jendela langsung tertutup, angka & proyeksi tabel berubah seketika, server menyimpan di latar;
+     gagal → angka dikembalikan + pesan). Baris RM / PRM / ARM dengan Baki Debet 0 (terkini & bulan lalu)
+     tanpa isian disembunyikan — bisa ditampilkan lagi; total tetap mencakup semua.
    ========================================================================== */
 'use strict';
 
-const PERF = { d: null, t: 0, jalan: null, galat: '', lama: false, seg: '', bulan: null };
+const PERF = { d: null, t: 0, jalan: null, galat: '', lama: false, seg: '', bulan: null, antre: {}, nSimpan: 0, bd0: false };
 const PERF_SEGAR = 60000;
 const PERF_BLN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec'];
 /** 'yyyy-MM' → "Jan 26" */
@@ -47,7 +51,7 @@ const PerfData = {
     return PERF.jalan;
   },
   /** Keluar / ganti pengguna. */
-  hapus() { Object.assign(PERF, { d: null, t: 0, jalan: null, galat: '', lama: false, seg: '', bulan: null }); }
+  hapus() { Object.assign(PERF, { d: null, t: 0, jalan: null, galat: '', lama: false, seg: '', bulan: null, antre: {}, nSimpan: 0, bd0: false }); }
 };
 
 /** Garis halus monoton (Fritsch–Carlson) untuk deret titik [[x, y], …]. */
@@ -76,7 +80,9 @@ Pages.performance = {
   terima(r, diam) {
     if (r && r.success) {
       const lama = PERF.d ? JSON.stringify(PERF.d) : '';
-      PERF.d = r.data; PERF.t = Date.now(); PERF.galat = ''; PERF.lama = false; PerfData.simpan();
+      PERF.d = r.data; PERF.t = Date.now(); PERF.galat = ''; PERF.lama = false;
+      this.tambalAntre();                                              // v1.20: isian yang masih tersimpan di latar tetap tampil
+      PerfData.simpan();
       if (App.halaman === 'performance' && lama !== JSON.stringify(r.data) && !document.querySelector('.modal-wrap')) App.render({ tetap: true });
       return;
     }
@@ -113,7 +119,7 @@ Pages.performance = {
     const segs = this.seg(D), S = D.seg[PERF.seg], sbp = PERF.seg === 'SBP';
     h += '<div class="pv">';
     if (segs.length > 1) {
-      h += `<nav class="subnav pv-tab" aria-label="Pilih segmen">${segs.map((s) => `<a href="#" data-act="seg" data-seg="${s}" class="${s === PERF.seg ? 'on' : ''}">${ic(s === 'SBP' ? 'store' : 'building', 16)}<span>${s === 'SBP' ? 'SBP · PRM / ARM' : 'SME · RM'}</span><em>${U.num(D.seg[s].rows.length)}</em></a>`).join('')}</nav>`;
+      h += `<nav class="subnav pv-tab" aria-label="Pilih segmen">${segs.map((s) => `<a href="#" data-act="seg" data-seg="${s}" class="${s === PERF.seg ? 'on' : ''}">${ic(s === 'SBP' ? 'store' : 'building', 16)}<span>${s === 'SBP' ? 'SBP · PRM / ARM' : 'SME · RM'}</span><em>${U.num(this.tampak(D, s).length)}</em></a>`).join('')}</nav>`;
     }
     h += `<div class="pv-info"><span class="pf-tgl">${ic('calendar', 13)} Posisi terkini <b>${esc(perfTgl(D.tgl))}</b></span><span class="pf-tgl">${ic('target', 13)} Dasar proyeksi <b>${D.dasar.kini ? 'BD terkini' : esc(perfTgl(D.dasar.t) !== '—' ? perfTgl(D.dasar.t) : perfLbl(D.dasar.p))}</b></span><span class="pf-tgl">${ic('edit', 13)} Isian periode <b>${esc(perfLbl(D.per))}</b></span>${PerfData.sedang() ? '<span class="spin sm" title="Memperbarui…"></span>' : ''}</div>`;
     if (D.menghitung) h += `<div class="alert alert-info pf-note">${ic('info', 16)}<div>Posisi akhir bulan sebelumnya sedang dihitung otomatis dari base data (±5 menit). Kolom bulan akan terisi setelah halaman dimuat ulang nanti.</div></div>`;
@@ -223,9 +229,21 @@ Pages.performance = {
     gambar();
   },
   // ---------------------------------------------------------------- tabel Movement
+  /** v1.20: baris BD 0 — Baki Debet terkini & bulan lalu 0, tanpa isian / proyeksi (baris milik sendiri selalu tampil). */
+  bd0(r) {
+    const me = (Api.sesi && Api.sesi.me) || {};
+    if (r.np && r.np === String(me.npp || '')) return false;
+    return !Number(r.kini) && !Number(r.dasar) && !Number(r.proy) && !Number(r.pipe) && !Number(r.an) && !Number(r.turun) && !Number(r.cair) && !Number(r.opt);
+  },
+  /** Baris yang tampil di tabel (BD 0 disembunyikan kecuali pengguna memilih "Tampilkan"). */
+  tampak(D, s) {
+    const L = (D.seg[s] && D.seg[s].rows) || [];
+    return PERF.bd0 ? L : L.filter((r) => !this.bd0(r));
+  },
   tabel(D, S, sbp) {
     const { esc, ic } = U;
     const pilih = this.bulan(D);
+    const rows = this.tampak(D, PERF.seg), nBd0 = S.rows.filter((r) => this.bd0(r)).length;
     const K = D.kolom.map((k, i) => Object.assign({ i }, k)).filter((k) => pilih.has(k.p));
     const kolIsi = sbp ? [['pipe', 'Pipeline'], ['an', 'Angsuran']] : [['pipe', 'Pipeline'], ['an', 'Angsuran'], ['turun', 'Penurunan'], ['cair', 'Pencairan Eksisting'], ['opt', 'Optimalisasi']];
     const delta = (v, lalu) => {
@@ -243,8 +261,8 @@ Pages.performance = {
         if (sbp && f === 'an') return `<td class="num">${U.rpS(r.an)}<small class="muted">otomatis</small></td>`;
         return r.ubah ? `<td class="num"><button type="button" class="pv-isi" data-act="isi" data-k="${esc(r.k)}" title="Isi / ubah">${U.rpS(r[f])}</button></td>` : `<td class="num">${U.rpS(r[f])}</td>`;
       };
-      return `<tr>
-        <td class="pv-nm"><div class="pv-nm-i"><div><b>${esc(r.nama)}</b><small class="muted">${r.np ? 'NPP ' + esc(r.np) + ' • ' : ''}${U.num(r.n)} debitur</small></div>${r.ubah ? `<button type="button" class="btn-icon sm" data-act="isi" data-k="${esc(r.k)}" aria-label="Isi angka ${esc(r.nama)}" title="Isi Pipeline${sbp ? '' : ', Angsuran, Penurunan, Pencairan Eksisting & Optimalisasi'}">${ic('edit', 15)}</button>` : ''}</div></td>
+      return `<tr${r._sync ? ' class="pv-sync" title="Menyimpan…"' : ''}>
+        <td class="pv-nm"><div class="pv-nm-i"><div><b>${esc(r.nama)}</b><small class="muted">${r.np ? 'NPP ' + esc(r.np) + ' • ' : ''}${U.num(r.n)} debitur${r._sync ? ' • <span class="pv-sv"><span class="spin sm"></span> menyimpan</span>' : ''}</small></div>${r.ubah ? `<button type="button" class="btn-icon sm" data-act="isi" data-k="${esc(r.k)}" aria-label="Isi angka ${esc(r.nama)}" title="Isi Pipeline${sbp ? '' : ', Angsuran, Penurunan, Pencairan Eksisting & Optimalisasi'}">${ic('edit', 15)}</button>` : ''}</div></td>
         ${K.map((k) => `<td class="num">${rp(r.bd[k.i])}${delta(r.bd[k.i], lalu(r.bd, k.i))}</td>`).join('')}
         <td class="num pv-kini">${U.rpS(r.kini)}${delta(r.kini, dsr(r))}</td>
         ${kolIsi.map(([f]) => isi(f)).join('')}
@@ -265,7 +283,8 @@ Pages.performance = {
         <thead><tr><th rowspan="2" class="pv-nm">Nama ${sbp ? 'PRM / ARM' : 'RM'}</th><th colspan="${K.length + 1}" class="pv-grp">Baki Debet</th>
           ${kolIsi.map(([, l]) => `<th rowspan="2" class="num">${l}${sbp && l === 'Angsuran' ? '<small>otomatis</small>' : ''}</th>`).join('')}<th rowspan="2" class="num">Proyeksi BD</th><th rowspan="2" class="num">Proyeksi Vs<br>Baki Debet</th></tr>
           <tr>${K.map((k) => `<th class="num" title="${k.t ? 'Posisi ' + esc(perfTgl(k.t)) : 'Belum ada data'}">${esc(perfLbl(k.p))}</th>`).join('')}<th class="num pv-kini">${esc(perfTgl(D.tgl))}</th></tr></thead>
-        <tbody>${S.rows.map(baris).join('')}</tbody>${total}</table></div>
+        <tbody>${rows.length ? rows.map(baris).join('') : `<tr><td class="pv-nm muted" colspan="${K.length + kolIsi.length + 4}">Semua ${sbp ? 'PRM / ARM' : 'RM'} di sini ber-Baki Debet 0.</td></tr>`}</tbody>${total}</table></div>
+      ${nBd0 ? `<div class="pv-bd0">${ic(PERF.bd0 ? 'eye' : 'eyeoff', 14)}<span>${PERF.bd0 ? `Menampilkan <b>${U.num(nBd0)}</b> baris Baki Debet 0.` : `<b>${U.num(nBd0)}</b> ${sbp ? 'PRM / ARM' : 'RM'} dengan Baki Debet 0 (terkini & ${esc(perfLbl(D.dasar.p))}) tanpa isian disembunyikan.`}${S.rows.length > 1 && D.semua ? ' Total tetap mencakup semua.' : ''}</span><button type="button" class="btn-link" data-act="bd0">${PERF.bd0 ? 'Sembunyikan' : 'Tampilkan'}</button></div>` : ''}
       <p class="pv-ket muted">${ic('info', 13)} <span><b>Proyeksi BD</b> = ${esc(rumus)}. <b>Proyeksi Vs Baki Debet</b> = Proyeksi BD − ${esc(dasarL)}. Isian berlaku untuk periode <b>${esc(perfLbl(D.per))}</b>${S.rows.some((r) => r.ubah) ? ' — ketuk angka atau ikon pensil untuk mengisi' : ''}.</span></p></section>`;
   },
   // ---------------------------------------------------------------- isian (jendela)
@@ -283,7 +302,7 @@ Pages.performance = {
         <div class="pv-m-d"><span>${esc(dasarL)}</span><b class="tnum">${U.rp(r.dasar)}</b></div>
         <div class="pv-m-g">${F.map(fld).join('')}${sbp ? `<div class="fld pf-in"><span>${ic('calclock', 14)} Angsuran</span><div class="pv-ro tnum">${U.rp(r.an)}</div><small class="muted">Otomatis dari kolom Angsuran database</small></div>` : ''}</div>
         <div class="pv-m-h" id="pvHasil"></div>
-        <p class="muted pv-m-k">Ketik dalam Rupiah penuh (contoh 7500000000 = Rp. 7,5 M).</p>`,
+        <p class="muted pv-m-k">Ketik dalam Rupiah penuh — titik pemisah ribuan muncul otomatis (contoh 7.500.000.000 = Rp. 7,5 M).</p>`,
       footer: `<button class="btn btn-secondary" data-x="batal">Batal</button><button class="btn btn-primary" data-x="simpan">${ic('check', 16)} Simpan</button>`
     });
     const q = (s) => m.el.querySelector(s), inp = [...m.el.querySelectorAll('input[data-f]')];
@@ -297,28 +316,117 @@ Pages.performance = {
       inp.forEach((el) => { const h = q(`[data-h="${el.dataset.f}"]`); if (h) h.textContent = U.rpS(this.baca(el.value)); });
     };
     inp.forEach((el) => {
-      el.addEventListener('focus', () => { const v = this.baca(el.value); el.value = v ? String(v) : ''; el.select(); });
+      // v1.20: pemisah ribuan langsung saat mengetik (5.000.000) — posisi kursor dijaga
+      el.addEventListener('focus', () => { setTimeout(() => { try { el.select(); } catch (e) { /* abaikan */ } }, 0); });
+      el.addEventListener('input', () => { this.rapikan(el); hasil(); });
+      el.addEventListener('paste', (e) => {
+        const t = (e.clipboardData && e.clipboardData.getData('text')) || '';
+        if (!t) return;
+        e.preventDefault();
+        el.value = U.num(this.bacaTempel(t)); this.rapikan(el, el.value.length); hasil();
+      });
       el.addEventListener('blur', () => { el.value = U.num(this.baca(el.value)); });
-      el.addEventListener('input', hasil);
-      el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); q('[data-x=simpan]').click(); } });
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); q('[data-x=simpan]').click(); return; }
+        const a0 = el.selectionStart, a1 = el.selectionEnd, v = el.value;
+        if (a0 !== a1 || a0 === null) return;
+        // hapus melewati titik pemisah → hapus angkanya, bukan titiknya
+        if (e.key === 'Backspace' && a0 > 0 && v[a0 - 1] === '.') { e.preventDefault(); el.setSelectionRange(a0 - 1, a0 - 1); this.hapusAngka(el, -1); hasil(); }
+        else if (e.key === 'Delete' && v[a0] === '.') { e.preventDefault(); el.setSelectionRange(a0 + 1, a0 + 1); this.hapusAngka(el, 1); hasil(); }
+      });
     });
     hasil();
     q('[data-x=batal]').onclick = () => m.close();
-    q('[data-x=simpan]').onclick = async () => {
-      const b = q('[data-x=simpan]');
-      if (b.disabled) return;
-      b.disabled = true; b.innerHTML = '<span class="spin"></span> Menyimpan…';
-      const res = await Api.call('performa.simpan', Object.assign({ k: r.k, periode: D.per, v17: true }, nilai()));
-      if (res.success && res.data && res.data.seg) {
-        PERF.d = res.data; PERF.t = Date.now(); PerfData.simpan();
-        m.close();
-        U.toast(`Isian ${perfLbl(D.per)} untuk ${r.nama} disimpan.`, 'ok');
-        if (App.halaman === 'performance') App.render({ tetap: true });
-      } else {
-        U.toast(res.message || 'Gagal menyimpan.', 'err');
-        b.disabled = false; b.innerHTML = ic('check', 16) + ' Simpan';
-      }
+    q('[data-x=simpan]').onclick = () => {
+      const v = nilai();
+      const sama = F.every(([f]) => (Number(r[f]) || 0) === (v[f] || 0));
+      m.close();
+      if (sama) return;
+      this.simpanCepat(r.k, PERF.seg, D.per, v, r.nama);                 // v1.20: tanpa menunggu server
     };
+  },
+  /** Format ulang isi kotak menjadi 5.000.000 dan kembalikan kursor ke posisi angka yang sama. */
+  rapikan(el, pos) {
+    const v = el.value, p = pos === undefined ? (el.selectionStart === null ? v.length : el.selectionStart) : pos;
+    const dKiri = v.slice(0, p).replace(/\D/g, '').length;
+    let d = v.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+    if (d.length > 15) d = d.slice(0, 15);                                // ≤ 999 triliun (batas server 1e15)
+    const out = d ? U.num(Number(d)) : '';
+    if (out !== v) el.value = out;
+    let i = 0, n = 0;
+    while (i < out.length && n < dKiri) { if (out[i] >= '0' && out[i] <= '9') n++; i++; }
+    if (document.activeElement === el) { try { el.setSelectionRange(i, i); } catch (e) { /* abaikan */ } }
+  },
+  /** Hapus 1 angka di kiri (-1) / kanan (1) kursor lalu format ulang. */
+  hapusAngka(el, arah) {
+    const p = el.selectionStart, v = el.value;
+    const a = arah < 0 ? p - 1 : p;
+    if (a < 0 || a >= v.length) return;
+    el.value = v.slice(0, a) + v.slice(a + 1);
+    this.rapikan(el, a);
+  },
+  /** Teks tempelan: "Rp 5.000.000,00" / "5,000,000" / "5000000" → 5000000 (desimal ,00 / .00 diabaikan). */
+  bacaTempel(t) {
+    let s = String(t || '').replace(/[^\d.,]/g, '');
+    s = s.replace(/[.,]\d{1,2}$/, (x) => (/^[.,]\d{2}$/.test(x) || /^,\d$/.test(x) ? '' : x));
+    return this.baca(s);
+  },
+  /** Terapkan isian ke baris & total (lokal). Kembalikan nilai lama untuk dibatalkan. */
+  terapkan(k, seg, v, sync) {
+    const D = PERF.d, S = D && D.seg[seg];
+    const r = S && S.rows.find((x) => x.k === k);
+    if (!r) return null;
+    const sbp = seg === 'SBP', lama = { pipe: r.pipe, an: r.an, turun: r.turun, cair: r.cair, opt: r.opt, proy: r.proy, sel: r.sel, _sync: r._sync };
+    ['pipe', 'an', 'turun', 'cair', 'opt'].forEach((f) => { if (v[f] !== undefined && !(sbp && f === 'an')) r[f] = Number(v[f]) || 0; });
+    r.proy = sbp ? r.dasar + r.pipe - r.an : r.dasar + r.pipe - r.an - r.turun + r.cair + r.opt;
+    r.sel = r.proy - r.dasar;
+    if (sync !== undefined) r._sync = sync;
+    ['kini', 'n', 'dasar', 'pipe', 'an', 'turun', 'cair', 'opt', 'proy', 'sel'].forEach((f) => { S.total[f] = S.rows.reduce((t, x) => t + (Number(x[f]) || 0), 0); });
+    return lama;
+  },
+  /** Isian yang belum dikonfirmasi server ditempel lagi di atas data server (mis. setelah muat latar). */
+  tambalAntre() {
+    if (!PERF.d) return;
+    Object.keys(PERF.antre).forEach((k) => { const a = PERF.antre[k]; this.terapkan(k, a.seg, a.v, true); });
+  },
+  /**
+   * v1.20 (gas-scale-turbo — UI optimistis): tabel berubah seketika, server menyimpan di latar (1 panggilan,
+   * balasannya sekaligus data Movement terbaru). Server sibuk → diulang otomatis (aman: belum ada yang ditulis).
+   * Gagal → angka dikembalikan ke semula + pesan. Simpan beruntun untuk baris yang sama: hanya balasan terakhir dipakai.
+   */
+  async simpanCepat(k, seg, per, v, nama) {
+    const lama = this.terapkan(k, seg, v, true);
+    if (!lama) return;
+    const no = ++PERF.nSimpan;
+    const sebelum = PERF.antre[k];
+    PERF.antre[k] = { seg, v, no, asal: sebelum ? sebelum.asal : lama };
+    PerfData.simpan();
+    if (App.halaman === 'performance') App.render({ tetap: true });
+    let res = null;
+    for (let coba = 0; coba <= 4; coba++) {
+      res = await Api.call('performa.simpan', Object.assign({ k, periode: per, v17: true }, v));
+      if (!(typeof srvSibuk === 'function' ? srvSibuk(res) : res && res.code === 'BUSY') || coba === 4) break;
+      await new Promise((ok) => setTimeout(ok, 1500 * (coba + 1)));
+    }
+    const a = PERF.antre[k];
+    const terakhir = a && a.no === no;
+    if (res && res.success && res.data && res.data.seg) {
+      if (terakhir) delete PERF.antre[k];
+      PERF.d = res.data; PERF.t = Date.now();
+      this.tambalAntre();
+      PerfData.simpan();
+      if (terakhir) U.toast(`Isian ${perfLbl(per)} untuk ${nama} tersimpan.`, 'ok', 2400);
+    } else {
+      if (terakhir) {
+        delete PERF.antre[k];
+        const asal = a.asal || lama;
+        this.terapkan(k, seg, asal, false);
+        U.toast(`Isian ${nama} belum tersimpan: ${(res && res.message) || 'koneksi terputus'}. Angka dikembalikan — silakan isi lagi.`, 'err', 6000);
+        PERF.t = 0; PerfData.muat(true).catch(() => { /* dicoba lagi saat menu dibuka */ });   // samakan dengan isi server
+      }
+      PerfData.simpan();
+    }
+    if (App.halaman === 'performance' && !document.querySelector('.modal-wrap')) App.render({ tetap: true });
   },
   // ---------------------------------------------------------------- siklus halaman
   mount(root) {
@@ -372,6 +480,7 @@ Pages.performance = {
       App.render({ tetap: true });
     },
     isi: (el) => Pages.performance.isi(el.dataset.k),
+    bd0: () => { PERF.bd0 = !PERF.bd0; App.render({ tetap: true }); },
     riwayat: () => Pages.performance.riwayat(),
     muatUlang: () => { PERF.galat = ''; App.render({ tetap: true }); PerfData.muat(); }
   }

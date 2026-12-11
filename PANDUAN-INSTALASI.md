@@ -1,10 +1,70 @@
-# Panduan Instalasi FinSight v1.19.0
+# Panduan Instalasi FinSight v1.20.0
 
 Monitoring Portofolio Kredit & Penagihan — Google Apps Script (backend REST API) + frontend PWA (GitHub Pages / Vercel) + Cloudflare Worker (wajib sejak v1.12) & Turnstile (opsional, disarankan)
 
 ---
 
-## ⬆️ Upgrade ke v1.19.0 (dari v1.18.0)
+## ⬆️ Upgrade ke v1.20.0 (dari v1.19.0)
+
+Data debitur, sheet & kolom, akun, kata sandi, authenticator, token Fonnte, logo, URL `/exec`, **Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` tidak berubah.** Pengguna **tidak** perlu login ulang. **Tidak ada sheet atau kolom baru.** Fitur lain di luar butir di bawah tidak diubah.
+
+> **Belum memasang v1.19.0 / v1.18.0 / v1.17.0?** Langkah di bawah sudah mencakup semua perubahan sebelumnya. Bila v1.17 belum pernah dipasang, setelah deploy backend jalankan juga fungsi `siapkanJuklak` sekali (lihat *Riwayat v1.17*).
+
+| # | Bagian | Perubahan |
+|---|---|---|
+| 1 | **Juklak — PDF dibuka di dalam aplikasi** | Klik berkas → **penampil PDF di dalam FinSight** (tanpa tab baru), sama di laptop & HP (Chrome Android yang dulu langsung mengunduh pun kini bisa membaca di aplikasi). PDF & pustaka penampil diunduh **paralel**; pustaka sudah mulai disiapkan saat kursor/jari menyentuh berkas. Halaman digambar hanya saat mendekati layar dan dilepas saat jauh (hemat memori HP). Ada **nomor halaman**, **zoom − / +** (ketuk persen = pas lebar), **Unduh**, dan **Buka di tab baru** (untuk cetak / cari teks). Tutup dengan **✕**, **Esc**, atau tombol **Kembali** HP — tetap di menu Juklak. PDF yang pernah dibuka terbuka **instan** dari cache. |
+| 2 | **Performance — isian berpemisah ribuan** | Saat mengetik di Pipeline / Angsuran / Penurunan / Pencairan Eksisting / Optimalisasi, titik pemisah muncul **langsung** (5000000 → **5.000.000**) dengan kursor tetap di tempatnya; Backspace di belakang titik menghapus angka; tempel teks seperti `Rp 7.500.000,00` terbaca 7.500.000. Keyboard angka di HP. |
+| 3 | **Performance — Simpan tanpa jeda** | Klik **Simpan** → jendela **langsung tertutup** dan angka, Proyeksi BD, Proyeksi Vs Baki Debet serta total di tabel **berubah seketika**; server menyimpan di latar (baris bertanda *menyimpan*, lalu notifikasi *tersimpan*). Server sibuk → diulang otomatis. Gagal (mis. sinyal putus) → angka **dikembalikan** ke semula + pesan, tidak ada angka palsu yang tertinggal. |
+| 4 | **Performance — baris BD 0 disembunyikan** | Baris RM / PRM / ARM yang **Baki Debet terkini & akhir bulan lalu = 0** dan belum ada isian disembunyikan. Di bawah tabel tertulis jumlah yang disembunyikan + tombol **Tampilkan**. Total & grafik tetap mencakup semua. Baris milik pengguna sendiri selalu tampil (agar tetap bisa mengisi Pipeline). |
+| 5 | **Performance — angka bulan sesuai database** | Penyebab selisih (contoh AKHMAD ALDIYA YUSUF Jun–Sep): riwayat bulan lama **hanya dihitung ulang bila muncul tanggal yang lebih baru**. Bila isi tanggal yang sama diganti (import *Timpa*, edit, hapus lalu unggah ulang), angka lama tetap tampil. Kini tiap tanggal akhir bulan punya **sidik isi**: isi berubah → bulan itu dihitung ulang otomatis; base data sebuah bulan dihapus seluruhnya → angka otomatisnya ikut dibuang. Riwayat hasil **unggah manual** (tombol *Riwayat bulan lalu*) dan bulan **sebelum** base data tertua (arsip) tidak disentuh. Selama menyesuaikan tampil catatan *sedang dihitung (±5 menit)*. |
+| 6 | **Performance — baris tanpa NPP_RM** | Sesuai keputusan Anda: baris base data yang **NPP_RM-nya kosong dihitung ke RM yang namanya sama** (huruf besar/kecil & spasi diabaikan; nama terpotong ≥ 12 huruf seperti `…YARLANTR` juga cocok). Bila sebuah nama dipakai 2 NPP berbeda, tidak ditebak (tetap baris tersendiri). KUR PMI tetap tidak dihitung untuk peran RM (aturan v1.15). Hanya untuk perhitungan Performance — hak lihat Daftar Debitur tetap berdasarkan NPP. |
+| 7 | **Hapus Tanggal Base Data — tanpa galat 524** | Gerbang Cloudflare memutus permintaan yang lebih dari 100 detik. v1.19 memberi jatah 200 detik per permintaan, sehingga browser menerima **524** padahal server masih menghapus (kartu tampak tertahan di *Menghapus 4 tanggal…*). Kini jatahnya **70 detik**, lalu dilanjutkan otomatis. Data dibangun ulang di permintaan itu hanya bila waktunya masih cukup. |
+
+**Struktur database baru:** tidak ada sheet / kolom baru. Dua **Properti skrip** dibuat otomatis oleh sistem (bukan rahasia, jangan diubah manual): `DATA_SIDIK` (sidik isi base data per bulan) dan `RWY_SIDIK` (sidik yang dipakai riwayat). Ukurannya < 2 KB.
+
+**A. Backend (Apps Script)** — berkas berubah: `Kode`, `Data`, `Performa` (berkas lain **tidak berubah**).
+
+1. Di PowerShell:
+   ```powershell
+   cd "…\finsight-backend\gas"
+   clasp.cmd push
+   ```
+   (Atau manual: ganti **seluruh isi** `Kode`, `Data`, `Performa` → Simpan.)
+2. **Deploy → Kelola deployment → ✏️ Edit → Versi: Versi baru → Deploy.** URL `/exec` tetap sama.
+3. **Samakan riwayat Performance sekarang (disarankan, sekali):** di editor Apps Script pilih fungsi **`hitungUlangRiwayatPerforma`** → **Jalankan**. Log: *Riwayat Performance disamakan dengan base data: n bulan dihitung ulang* (±1–4 menit). Bila tertulis *bulan tersisa*, jalankan sekali lagi. Tanpa langkah ini pun pemicu warmup menyamakannya sendiri dalam ±10–20 menit.
+
+**B. Frontend (Vercel / GitHub Pages)** — berkas berubah: `index.html`, `sw.js`, `css/style.css`, `js/app.js`, `js/juklak.js`, `js/performa.js`, `PANDUAN-INSTALASI.md`. **Berkas baru:** folder `js/vendor/pdfjs/` (penampil PDF pdf.js dari Mozilla, lisensi Apache-2.0 — `LICENSE` ikut disertakan): `pdf.min.js`, `pdf.worker.min.js`, `LICENSE`, `standard_fonts/…`. Ukurannya ±2,6 MB, tetapi **hanya diunduh saat PDF pertama dibuka**, lalu tersimpan di cache.
+
+1. Di PowerShell (folder repository frontend):
+   ```powershell
+   git add index.html sw.js css/style.css js/app.js js/juklak.js js/performa.js js/vendor PANDUAN-INSTALASI.md
+   git commit -m "FinSight v1.20.0 - penampil PDF Juklak, isian Performance instan"
+   git push
+   ```
+2. Tunggu Vercel **Ready** → buka **https://finsightbbjba.vercel.app/sw.js** harus tertulis `finsight-v1.20.0` → buka aplikasi → **Ctrl+Shift+R** → footer **v1.20.0**.
+
+> **Urutan: backend dulu, baru frontend.** Frontend baru tetap berjalan dengan backend v1.19 (penampil PDF & simpan instan murni di browser), tetapi perbaikan angka bulan (butir 5–6) dan jatah hapus 70 detik (butir 7) ada di backend.
+
+**C. Cloudflare Worker** — **tidak berubah**.
+
+**D. Setelah upgrade — cek cepat**
+
+| # | Cek | Hasil yang benar |
+|---|---|---|
+| 1 | Juklak → klik sebuah PDF | Terbuka di dalam aplikasi, tertulis *Hal. 1 / n*; tombol ✕ / Kembali menutupnya |
+| 2 | Performance → ikon pensil → ketik `5000000` di Pipeline | Tampil `5.000.000` saat mengetik |
+| 3 | Klik **Simpan** | Jendela langsung tertutup, angka di tabel langsung berubah, lalu notifikasi *tersimpan* |
+| 4 | Performance → baris AKHMAD ALDIYA YUSUF (setelah langkah A3) | Kolom Jun 26–Sept 26 mengikuti isi base data sekarang (kosong bila memang tidak ada) |
+
+> **Catatan v1.20**
+> - Penampil di dalam aplikasi menampilkan halaman sebagai gambar (tajam di layar HP). Untuk **mencari teks / mencetak**, pakai tombol **Buka di tab baru** (laptop) atau **Unduh**.
+> - PDF berpassword tidak bisa dibuka di dalam aplikasi — tampil pesan + tombol Unduh.
+> - Angka bulan Performance mengikuti **sheet Debitur di database FinSight**. Saat ini sheet itu masih berisi posisi **28/02/2026** dan **31/03/2026**. Bila tanggal itu memang tidak seharusnya ada, hapus lewat **Pengaturan → Import Data → Tanggal Base Data** — riwayat Feb/Mar otomatis ikut menyesuaikan.
+> - Perbedaan kecil dengan pivot Excel biasa: FinSight hanya menghitung status **Aktif**, produk yang terdaftar, 1 baris per rekening (duplikat dibuang), dan KUR PMI tidak dihitung untuk peran RM.
+> - **Uji otomatis backend**: `node test/v120.test.js` → **43 lulus**; `v119` → **29**; `v118` → **44**; `v117` → **69**; `v116` → **67**; `v115` → **37**; `v114` → **47**; `v113` → **48**; `tahap-a` → **146 lulus**.
+
+<details>
+<summary><b>Riwayat: upgrade v1.19.0 (dari v1.18.0) — hapus tanggal & import tanpa "Server sibuk"</b></summary>
 
 Data debitur, sheet & kolom, akun, kata sandi, authenticator, token Fonnte, logo, URL `/exec`, **Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` tidak berubah.** Pengguna **tidak** perlu login ulang. **Tidak ada sheet, kolom, atau Properti skrip baru.** Fitur lain di luar butir di bawah tidak diubah.
 
@@ -73,6 +133,8 @@ Penyebabnya: Apps Script hanya mengizinkan **satu proses tulis dalam satu waktu*
 > - Penghapusan baris memakai fitur hapus baris Google Sheets: **jumlah baris sheet Debitur ikut berkurang** (dulu baris kosong ditinggalkan di bawah). Rumus di baris lain tetap ada dan referensinya ikut bergeser dengan benar.
 > - Menghapus **sangat banyak** tanggal sekaligus (mis. ratusan ribu baris) dikerjakan bertahap otomatis: bila belum selesai dalam ±3 menit, aplikasi melanjutkan sendiri (tampil *Masih menghapus…*).
 > - **Uji otomatis backend** (repository backend): `node test/v119.test.js` → **29 lulus**; `node test/v118.test.js` → **44 lulus**; `node test/v117.test.js` → **69 lulus**; `node test/v116.test.js` → **67 lulus**; `node test/v115.test.js` → **37 lulus**; `node test/v114.test.js` → **47 lulus**; `node test/v113.test.js` → **48 lulus**; `node test/tahap-a.test.js` → **146 lulus**.
+
+</details>
 
 <details>
 <summary><b>Riwayat: upgrade v1.18.0 (dari v1.17.0) — Proyeksi SME + Optimalisasi, SBP per bawahan, unggah Juklak RM/PRM/BBM</b></summary>

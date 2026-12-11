@@ -16,6 +16,9 @@
    v1.17: server menyimpan salinan "bagian siap saji" (±1 MB teks base64 per bagian) → tiap bagian dibaca
      langsung tanpa mengolah PDF utuh. Bagian disusun menurut posisi byte (a) & diperiksa kelengkapannya.
      Tab pemuat menampilkan bilah bergerak + detik selama server menyiapkan (tidak lagi diam di "0%").
+   v1.20: PDF dibuka DI DALAM aplikasi (penampil JkView + pdf.js, tanpa tab baru) — sama di laptop & HP.
+     Unduhan PDF & pustaka penampil berjalan paralel; halaman digambar saat mendekati layar. Tab baru /
+     unduh tetap tersedia dari penampil (cetak & cari teks), dan menjadi cadangan bila penampil gagal.
    ========================================================================== */
 'use strict';
 
@@ -338,6 +341,7 @@ const JkSesi = {
   },
   /** Dipanggil saat keluar / ganti pengguna. */
   hapus() {
+    if (typeof JkView !== 'undefined') JkView.tutup();                // v1.20: keluar → penampil ditutup
     JUKLAK.data = null; JUKLAK.t = 0; JUKLAK.galat = ''; JUKLAK.blob.clear(); JUKLAK.jalan.clear();
     try { if (window.caches) caches.delete(JK_CACHE); } catch (e) { /* abaikan */ }
   }
@@ -356,6 +360,242 @@ const JkCache = {
       const sisa = await c.keys(); if (sisa.length >= 6) await c.delete(sisa[0]);                                         // maks. 6 PDF
       await c.put(this.url(f), new Response(blob, { headers: { 'Content-Type': 'application/pdf' } }));
     } catch (e) { /* Cache Storage tidak tersedia → cukup memori */ }
+  }
+};
+/**
+ * v1.20 — Penampil PDF DI DALAM aplikasi (tanpa tab baru).
+ * - Berkas diambil lewat jalur yang sama (Cache Storage → instan bila pernah dibuka; bagian paralel dari server).
+ * - Digambar dengan pdf.js (Mozilla, Apache-2.0) di js/vendor/pdfjs — dimuat malas saat PDF pertama dibuka,
+ *   lalu tersimpan di cache service worker. Pustaka diunduh BERSAMAAN dengan PDF (paralel).
+ * - Halaman digambar hanya saat mendekati layar & dilepas saat jauh (hemat memori HP). Zoom −/+, nomor halaman.
+ * - Tombol Kembali HP / Esc menutup penampil. Gagal memuat pustaka → cara lama (tab baru / unduh).
+ */
+const JK_PDFJS_V = '6.2.108';
+const JK_PDFJS = './js/vendor/pdfjs/pdf.min.js?v=' + JK_PDFJS_V, JK_PDFJS_W = './js/vendor/pdfjs/pdf.worker.min.js?v=' + JK_PDFJS_V;
+const JK_ZOOM = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+const JkView = {
+  el: null, f: null, url: '', blob: null, doc: null, task: null, seq: 0, z: 2, io: null, riwayat: false, _lib: null, halN: 0, gbr: new Map(),
+  pustaka() {
+    if (!this._lib) {
+      this._lib = import(new URL(JK_PDFJS, location.href).href).then((m) => {
+        m.GlobalWorkerOptions.workerSrc = new URL(JK_PDFJS_W, location.href).href;
+        return m;
+      });
+      this._lib.catch(() => { this._lib = null; });                  // dicoba lagi pada pembukaan berikutnya
+    }
+    return this._lib;
+  },
+  /** Muat pustaka di latar saat ada niat membuka (kursor / sentuhan pada berkas) — klik terasa instan. */
+  siapkan() { if (!(navigator.connection && navigator.connection.saveData)) this.pustaka().catch(() => { /* saat dibuka */ }); },
+  q(s) { return this.el ? this.el.querySelector(s) : null; },
+  buka(f) {
+    const { esc, ic } = U;
+    const lanjutRiwayat = this.riwayat;
+    this.tutup({ ganti: true });
+    const seq = ++this.seq;
+    this.f = f; this.z = 2; this.halN = 0;
+    const el = document.createElement('div');
+    el.className = 'jkv';
+    el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Juklak ' + f.nama);
+    el.innerHTML = `<div class="jkv-bar">
+        <span class="jk-ic jkv-ic">${ic('pdf', 18)}</span>
+        <div class="jkv-t"><b title="${esc(f.nama)}">${esc(f.nama)}</b><small class="muted tnum" id="jkvInfo">${esc(Pages.juklak.ukuran(Number(f.ukuran) || 0))}</small></div>
+        <div class="jkv-z" hidden><button type="button" class="btn-icon sm" data-v="zkurang" aria-label="Perkecil">−</button><button type="button" class="jkv-zl tnum" data-v="zpas" title="Pas lebar layar">100%</button><button type="button" class="btn-icon sm" data-v="ztambah" aria-label="Perbesar">+</button></div>
+        <button type="button" class="btn btn-sm btn-secondary" data-v="unduh" aria-label="Unduh ${esc(f.nama)}">${ic('download', 15)}<span class="hide-m">Unduh</span></button>
+        <button type="button" class="btn-icon sm hide-m" data-v="tab" title="Buka di tab baru (cetak / cari teks)" aria-label="Buka di tab baru" disabled>${ic('ext', 15)}</button>
+        <button type="button" class="btn-icon sm jkv-x" data-v="tutup" aria-label="Tutup penampil">${ic('x', 16)}</button>
+      </div>
+      <div class="jkv-isi" tabindex="-1"><div class="jkv-muat"><b id="jkvMsg">Menyiapkan ${esc(f.nama)}…</b><progress max="100"></progress><small class="muted" id="jkvSub"></small></div></div>`;
+    document.body.appendChild(el);
+    this.el = el;
+    document.documentElement.classList.add('jkv-on');
+    el.addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b && !b.disabled) this.aksi(b.dataset.v, b); });
+    this._key = (e) => { if (e.key === 'Escape') { e.preventDefault(); this.tutup(); } };
+    document.addEventListener('keydown', this._key);
+    if (!lanjutRiwayat) { try { history.pushState(Object.assign({}, history.state, { jkv: 1 }), ''); this.riwayat = true; } catch (e) { this.riwayat = false; } }
+    else this.riwayat = true;
+    this._pop = () => { this.riwayat = false; this.tutup({ pop: true }); };
+    addEventListener('popstate', this._pop);
+    this._hash = () => { this.riwayat = false; this.tutup({ pop: true }); };
+    addEventListener('hashchange', this._hash);
+    requestAnimationFrame(() => { el.classList.add('show'); const x = this.q('[data-v=tutup]'); if (x) x.focus(); });
+    // pustaka & PDF diunduh paralel
+    const lib = this.pustaka();
+    lib.catch(() => { /* ditangani saat tampil */ });
+    const mulai = Date.now();
+    let pct = 0;
+    const jam = setInterval(() => { if (seq !== this.seq || pct >= 100) return clearInterval(jam); this.progres(seq, pct, mulai); }, 1000);
+    this.progres(seq, 0, mulai);
+    Pages.juklak.ambil(f.id, (p) => { pct = p; this.progres(seq, p, mulai); })
+      .then((blob) => { clearInterval(jam); if (seq === this.seq) return this.tampil(seq, blob, lib); })
+      .catch((e) => { clearInterval(jam); if (seq === this.seq) this.galat(e && e.message ? e.message : 'Berkas tidak dapat diambil.'); });
+  },
+  progres(seq, p, mulai) {
+    if (seq !== this.seq || !this.el) return;
+    const bar = this.q('.jkv-muat progress'), msg = this.q('#jkvMsg'), sub = this.q('#jkvSub');
+    if (!bar) return;
+    if (p > 0) bar.value = p; else bar.removeAttribute('value');
+    const dtk = Math.floor((Date.now() - mulai) / 1000), f = this.f;
+    msg.textContent = (p >= 100 ? 'Membuka ' : p > 0 ? 'Mengunduh ' : 'Menyiapkan ') + f.nama + (p > 0 && p < 100 ? ' — ' + p + '%' : '…');
+    sub.textContent = p >= 100 ? '' : Pages.juklak.ukuran(Number(f.ukuran) || 0) + (dtk ? ' • ' + dtk + ' dtk' : '') + (dtk >= 8 && p === 0 ? ' • koneksi lambat, mohon tunggu' : '');
+  },
+  async tampil(seq, blob, libP) {
+    this.blob = blob;
+    try { this.url = URL.createObjectURL(blob); } catch (e) { this.url = ''; }
+    const tab = this.q('[data-v=tab]'); if (tab && this.url) tab.disabled = false;
+    this.progres(seq, 100, Date.now());
+    let lib;
+    try { lib = await libP; } catch (e) { return this.galat('Penampil PDF tidak dapat dimuat di perangkat ini.', true); }
+    if (seq !== this.seq) return;
+    try {
+      const data = new Uint8Array(await blob.arrayBuffer());
+      this.task = lib.getDocument({ data, standardFontDataUrl: new URL('./js/vendor/pdfjs/standard_fonts/', location.href).href, useWasm: false, enableXfa: false, isEvalSupported: false });
+      const doc = await this.task.promise;
+      if (seq !== this.seq) { try { doc.destroy(); } catch (e) { /* abaikan */ } return; }
+      this.doc = doc;
+      const p1 = await doc.getPage(1), v1 = p1.getViewport({ scale: 1 });
+      if (seq !== this.seq) return;
+      this.rasio = v1.height / v1.width;
+      this.halN = doc.numPages;
+      const isi = this.q('.jkv-isi');
+      isi.innerHTML = `<div class="jkv-hal">${Array.from({ length: doc.numPages }, (_, i) => `<div class="jkv-p" data-n="${i + 1}" aria-label="Halaman ${i + 1}"><span class="jkv-pn tnum">${i + 1}</span></div>`).join('')}</div>`;
+      this.q('.jkv-z').hidden = false;
+      this.atur();
+      this.io = new IntersectionObserver((es) => es.forEach((e) => { const n = Number(e.target.dataset.n); if (e.isIntersecting) this.gambar(n, seq); else this.lepas(n); }), { root: isi, rootMargin: '120% 0px' });
+      isi.querySelectorAll('.jkv-p').forEach((x) => this.io.observe(x));
+      this._gulir = () => { if (!this._raf) this._raf = requestAnimationFrame(() => { this._raf = 0; this.nomor(); }); };
+      isi.addEventListener('scroll', this._gulir, { passive: true });
+      this._ukur = U.debounce(() => { if (this.el && this.doc) this.atur(true); }, 150);
+      addEventListener('resize', this._ukur);
+      this.nomor();
+      isi.focus({ preventScroll: true });
+    } catch (e) {
+      if (seq !== this.seq) return;
+      console.warn('[Juklak] pdf.js:', e);
+      this.galat(/password/i.test(String(e && e.name) + String(e && e.message)) ? 'PDF ini dilindungi kata sandi — unduh untuk membukanya.' : 'PDF tidak dapat ditampilkan di dalam aplikasi.', true);
+    }
+  },
+  /** Lebar halaman (CSS px) pada zoom sekarang. */
+  lebar() {
+    const isi = this.q('.jkv-isi');
+    const w = Math.max(240, (isi ? isi.clientWidth : 800) - 24);
+    return Math.round(Math.min(w, 1000) * JK_ZOOM[this.z]);
+  },
+  /** Ukuran semua kotak halaman (tanpa menggambar) + jaga posisi gulir saat zoom / layar berubah. */
+  atur(jaga) {
+    const isi = this.q('.jkv-isi');
+    if (!isi) return;
+    const rel = jaga && isi.scrollHeight ? isi.scrollTop / isi.scrollHeight : 0;
+    const w = this.lebar(), h = Math.round(w * (this.rasio || 1.414));
+    isi.querySelectorAll('.jkv-p').forEach((x) => {
+      x.style.width = w + 'px';
+      if (!x.dataset.r) x.style.height = h + 'px';
+      else x.style.height = Math.round(w * Number(x.dataset.r)) + 'px';
+    });
+    const zl = this.q('.jkv-zl'); if (zl) zl.textContent = Math.round(JK_ZOOM[this.z] * 100) + '%';
+    const zk = this.q('[data-v=zkurang]'), zt = this.q('[data-v=ztambah]');
+    if (zk) zk.disabled = this.z <= 0; if (zt) zt.disabled = this.z >= JK_ZOOM.length - 1;
+    if (jaga) {
+      isi.scrollTop = rel * isi.scrollHeight;
+      this.gbr.forEach((v, n) => { const b = isi.querySelector(`.jkv-p[data-n="${n}"]`); if (b && Number(b.dataset.w) !== w) { b.dataset.w = ''; this.gambar(n, this.seq, true); } });
+    }
+  },
+  async gambar(n, seq, paksa) {
+    if (seq !== this.seq || !this.doc) return;
+    const box = this.q(`.jkv-p[data-n="${n}"]`);
+    if (!box) return;
+    const w = this.lebar();
+    if (!paksa && Number(box.dataset.w) === w && box.querySelector('canvas')) return;
+    const lama = this.gbr.get(n);
+    if (lama && lama.task) { try { lama.task.cancel(); } catch (e) { /* abaikan */ } }
+    const job = { task: null };
+    this.gbr.set(n, job);
+    try {
+      const page = await this.doc.getPage(n);
+      if (seq !== this.seq || this.gbr.get(n) !== job) return;
+      const v0 = page.getViewport({ scale: 1 }), css = w / v0.width;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const vp = page.getViewport({ scale: css * dpr });
+      const cv = document.createElement('canvas');
+      cv.width = Math.floor(vp.width); cv.height = Math.floor(vp.height);
+      cv.style.width = w + 'px'; cv.style.height = Math.round(v0.height * css) + 'px';
+      box.dataset.r = String(v0.height / v0.width); box.style.height = Math.round(v0.height * css) + 'px';
+      job.task = page.render({ canvas: cv, viewport: vp });
+      await job.task.promise;
+      if (seq !== this.seq || this.gbr.get(n) !== job) return;
+      const ada = box.querySelector('canvas');
+      if (ada) ada.replaceWith(cv); else box.appendChild(cv);
+      box.dataset.w = String(w);
+      box.classList.add('siap');
+    } catch (e) {
+      if (e && e.name === 'RenderingCancelledException') return;
+      console.warn('[Juklak] halaman ' + n + ':', e);
+    }
+  },
+  /** Halaman jauh dari layar → kanvas dilepas (memori HP). */
+  lepas(n) {
+    const job = this.gbr.get(n);
+    if (job && job.task) { try { job.task.cancel(); } catch (e) { /* abaikan */ } }
+    this.gbr.delete(n);
+    const box = this.q(`.jkv-p[data-n="${n}"]`);
+    if (!box) return;
+    const cv = box.querySelector('canvas');
+    if (cv) { cv.width = 0; cv.height = 0; cv.remove(); }
+    box.dataset.w = ''; box.classList.remove('siap');
+  },
+  nomor() {
+    const isi = this.q('.jkv-isi'), info = this.q('#jkvInfo');
+    if (!isi || !info || !this.halN) return;
+    const tengah = isi.scrollTop + isi.clientHeight / 3;
+    let hal = 1;
+    isi.querySelectorAll('.jkv-p').forEach((x) => { if (x.offsetTop <= tengah) hal = Number(x.dataset.n); });
+    info.textContent = 'Hal. ' + hal + ' / ' + this.halN + ' • ' + Pages.juklak.ukuran(Number(this.f.ukuran) || 0);
+  },
+  galat(pesan, bisaUnduh) {
+    const isi = this.q('.jkv-isi');
+    if (!isi) return;
+    const { esc, ic } = U;
+    isi.innerHTML = `<div class="jkv-muat jkv-gagal">${ic('alertc', 26)}<b>${esc(pesan)}</b>
+      <div class="jkv-ga">${bisaUnduh || this.blob ? `<button type="button" class="btn btn-primary btn-sm" data-v="unduh">${ic('download', 15)} Unduh PDF</button>` : ''}
+      ${this.url ? `<button type="button" class="btn btn-secondary btn-sm" data-v="tab">${ic('ext', 15)} Buka di tab baru</button>` : `<button type="button" class="btn btn-secondary btn-sm" data-v="ulang">${ic('refresh', 15)} Coba lagi</button>`}</div></div>`;
+  },
+  aksi(v, b) {
+    if (v === 'tutup') return this.tutup();
+    if (v === 'unduh') { const f = this.f; if (this.blob) U.unduh(this.blob, f.nama); else Pages.juklak.unduhBerkas(f, b.closest('.jkv-bar') ? b : null); return; }
+    if (v === 'tab') { if (this.url) { let w = null; try { w = window.open(this.url, '_blank'); } catch (e) { w = null; } if (!w) { U.unduh(this.blob, this.f.nama); U.toast('Browser memblokir tab baru — berkas diunduh.', 'info'); } } return; }
+    if (v === 'ulang') { const f = this.f; return this.buka(f); }
+    if (v === 'zkurang' || v === 'ztambah' || v === 'zpas') {
+      const z = v === 'zpas' ? 2 : Math.max(0, Math.min(JK_ZOOM.length - 1, this.z + (v === 'ztambah' ? 1 : -1)));
+      if (z === this.z) return;
+      this.z = z;
+      this.atur(true);
+    }
+  },
+  /** Tutup penampil. o.pop = ditutup oleh tombol Kembali; o.ganti = membuka berkas lain (riwayat dipakai ulang). */
+  tutup(o) {
+    o = o || {};
+    if (!this.el) return;
+    this.seq++;
+    removeEventListener('popstate', this._pop); removeEventListener('hashchange', this._hash);
+    document.removeEventListener('keydown', this._key);
+    if (this._ukur) removeEventListener('resize', this._ukur);
+    if (this.io) { this.io.disconnect(); this.io = null; }
+    this.gbr.forEach((j) => { if (j.task) try { j.task.cancel(); } catch (e) { /* abaikan */ } });
+    this.gbr.clear();
+    if (this.task) { try { this.task.destroy(); } catch (e) { /* abaikan */ } this.task = null; }
+    this.doc = null;
+    const url = this.url; this.url = ''; this.blob = null;
+    if (url) setTimeout(() => URL.revokeObjectURL(url), 60000);           // tab baru yang dibuka dari penampil tetap bisa memuat
+    const el = this.el; this.el = null;
+    el.classList.remove('show');
+    el.querySelectorAll('canvas').forEach((c) => { c.width = 0; c.height = 0; });
+    setTimeout(() => el.remove(), 180);
+    if (!o.ganti) {
+      document.documentElement.classList.remove('jkv-on');
+      if (this.riwayat && !o.pop) { this.riwayat = false; try { history.back(); } catch (e) { /* abaikan */ } }
+      const asal = document.querySelector(`.jk-t[data-id="${CSS.escape(this.f ? this.f.id : '')}"]`);
+      if (asal) try { asal.focus({ preventScroll: true }); } catch (e) { /* abaikan */ }
+    }
   }
 };
 const JUKLAK_SEG = ['SME', 'SBP'];
@@ -591,16 +831,24 @@ Pages.juklak = {
   },
   /** v1.15: ambil di latar saat ada niat membuka (tanpa pesan; dilewati bila mode hemat data / berkas > 8 MB). */
   siapkan(id) {
+    JkView.siapkan();                                                 // v1.20: pustaka penampil ikut disiapkan
     if (!id || JUKLAK.blob.has(id) || JUKLAK.jalan.has(id)) return;
     const f = this.cari(id);
     if (!f || (Number(f.ukuran) || 0) > 8388608 || (navigator.connection && navigator.connection.saveData)) return;
     this.ambil(id).catch(() => { /* dicoba lagi saat diklik */ });
   },
+  /** v1.20: PDF dibuka DI DALAM aplikasi (penampil JkView). Perangkat tanpa dukungan modul JS → cara lama. */
+  bukaPdf(id) {
+    const f = this.cari(id);
+    if (!f) return;
+    if (typeof IntersectionObserver === 'undefined' || !('noModule' in document.createElement('script'))) return this.bukaTab(id);
+    JkView.buka(f);
+  },
   /**
-   * Buka di tab baru (tab dibuka dulu saat klik agar tidak diblokir) + persen pemuatan.
-   * HP tanpa penampil PDF bawaan (mis. Chrome Android) → langsung diunduh, agar tab tidak tertahan di "Memuat…".
+   * Cara lama (sebelum v1.20, kini cadangan): buka di tab baru (tab dibuka dulu saat klik agar tidak diblokir)
+   * + persen pemuatan. HP tanpa penampil PDF bawaan (mis. Chrome Android) → langsung diunduh.
    */
-  async bukaPdf(id) {
+  async bukaTab(id) {
     const f = this.cari(id);
     if (!f) return;
     if (navigator.pdfViewerEnabled === false) return this.unduhBerkas(f, null);

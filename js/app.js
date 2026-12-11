@@ -194,7 +194,7 @@ const SEG = (() => {
 // ============================================================================
 //  APLIKASI
 // ============================================================================
-const VERSI_APP = '1.19.0';   // versi frontend (config.js milik Anda tidak perlu diubah)
+const VERSI_APP = '1.20.0';   // versi frontend (config.js milik Anda tidak perlu diubah)
 const App = (() => {
   const { $, $$, esc, ic } = U;
   let halaman = 'dashboard';

@@ -1538,3 +1538,48 @@ a.kpi-link:hover .kpi-go { transform: translateX(3px); background: color-mix(in 
 .tgl-st { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .tgl-st.info { color: var(--info); }
 @media (max-width: 767px) { .tgl-bar .btn-danger { margin-left: 0; width: 100%; justify-content: center; } }
+
+/* v1.20 — Performance: simpan instan & baris BD 0 */
+.pv-t tr.pv-sync td { background: color-mix(in srgb, var(--soft2) 70%, transparent); }
+.pv-t tr.pv-sync .pv-proy, .pv-t tr.pv-sync .pv-isi { color: var(--pink-d); }
+.pv-sv { display: inline-flex; align-items: center; gap: 4px; color: var(--pink-d); font-weight: 600; }
+.pv-sv .spin.sm { width: 10px; height: 10px; border-width: 2px; }
+.pv-bd0 { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin: 0 16px 4px; padding: 8px 12px; border-radius: 10px; background: var(--soft2); font-size: 12.5px; color: var(--tx2); }
+.pv-bd0 .ic { flex: none; color: var(--mut); }
+.pv-bd0 span { flex: 1 1 220px; }
+.pv-bd0 .btn-link { font-weight: 700; }
+
+/* v1.20 — Juklak: penampil PDF di dalam aplikasi */
+html.jkv-on, html.jkv-on body { overflow: hidden; }
+.jkv { position: fixed; inset: 0; z-index: 120; display: flex; flex-direction: column; background: rgba(15, 23, 42, .62); opacity: 0; transition: opacity .16s ease; }
+.jkv.show { opacity: 1; }
+.jkv-bar { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: #fff; border-bottom: 1px solid var(--bd); box-shadow: 0 6px 18px -12px rgba(15, 23, 42, .5); }
+.jkv-ic { width: 34px; height: 34px; border-radius: 10px; flex: none; }
+.jkv-t { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; }
+.jkv-t b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jkv-t small { font-size: 12px; }
+.jkv-z { display: inline-flex; align-items: center; gap: 4px; padding: 2px; border: 1px solid var(--bd); border-radius: 12px; }
+.jkv-z .btn-icon { width: 30px; height: 30px; border: 0; font-size: 18px; font-weight: 700; }
+.jkv-z .btn-icon:disabled { opacity: .35; }
+.jkv-zl { all: unset; cursor: pointer; min-width: 46px; text-align: center; font-size: 12.5px; font-weight: 700; color: var(--tx2); }
+.jkv-zl:hover, .jkv-zl:focus-visible { color: var(--pink-d); }
+.jkv-x { flex: none; }
+.jkv-isi { flex: 1 1 auto; overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; outline: none; background: #525A66; }
+.jkv-hal { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px; min-width: min-content; }
+.jkv-p { position: relative; flex: none; background: #fff; box-shadow: 0 4px 14px rgba(0, 0, 0, .28); border-radius: 2px; }
+.jkv-p canvas { display: block; border-radius: 2px; }
+.jkv-pn { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 13px; font-weight: 700; color: #CBD5E1; }
+.jkv-p.siap .jkv-pn { display: none; }
+.jkv-muat { margin: 12vh auto 0; width: min(440px, calc(100% - 32px)); padding: 22px; border-radius: 16px; background: #fff; display: flex; flex-direction: column; gap: 10px; text-align: center; }
+.jkv-muat b { font-size: 14px; color: var(--tx); word-break: break-word; }
+.jkv-muat progress { width: 100%; height: 8px; accent-color: var(--pink); }
+.jkv-gagal .ic { margin: 0 auto; color: var(--neg, #DC2626); }
+.jkv-ga { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+@media (max-width: 760px) {
+  .jkv-bar { padding: 8px 10px; gap: 6px; }
+  .jkv-t b { font-size: 13px; }
+  .jkv-z .btn-icon { width: 28px; height: 28px; }
+  .jkv-zl { min-width: 40px; }
+  .jkv-hal { padding: 8px; gap: 8px; }
+}
+@media (prefers-reduced-motion: reduce) { .jkv { transition: none; } }
