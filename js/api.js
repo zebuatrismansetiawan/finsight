@@ -13,7 +13,7 @@ const Api = (() => {
   // v1.11.2: ?demo hanya berlaku di komputer lokal; di domain lain diabaikan bila GAS_URL sudah terisi
   const lokal = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
   const DEMO = belumDiatur || (qs.has('demo') && lokal);
-  const BACA = /^(boot|sync\.|data\.|log\.list|template\.list|user\.list|setting\.get|blast\.status|auth\.me|juklak\.(list|ambil)$)/;   // v1.15: + juklak (dedupe & ulang 1×)
+  const BACA = /^(boot|sync\.|data\.|log\.list|template\.list|user\.list|setting\.get|blast\.status|auth\.me|juklak\.(list|ambil)$|performa\.rincian$)/;   // v1.15: + juklak · v1.22: + rincian Performance (dedupe & ulang 1×)
   const KUNCI_SESI = 'fs_sesi' + (DEMO ? '_demo' : '');
 
   /** v1.11.1 (keamanan NV-2): hapus kunci berawalan tertentu dari sebuah storage. */

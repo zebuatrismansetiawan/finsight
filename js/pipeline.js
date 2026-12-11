@@ -4,6 +4,8 @@
    - Mini dashboard: jumlah pipeline, total nominal pipeline & total baki debet portofolio
      RM / PRM / ARM di pipeline (base data tanggal terbaru — dihitung server).
    - Hak lihat & ubah dicek di server (RM/PRM: atas nama sendiri, BBM/BM: bawahannya, Super Admin: semua).
+   - v1.22: Per RM / PRM-ARM menampilkan semua nama (aktif, sesuai cakupan) — yang belum punya pipeline ikut
+     tampil bertanda "Belum ada pipeline" + saringan Semua / Ada pipeline / Belum ada.
    ========================================================================== */
 'use strict';
 
@@ -44,6 +46,22 @@ Pages.pipeline = {
     return { n: L.length, nom: per.reduce((s, x) => s + x.nom, 0), net: per.reduce((s, x) => s + x.net, 0), bd: per.reduce((s, x) => s + x.bd, 0),
       mk: L.reduce((s, r) => s + (r.mk || 0), 0), os: L.reduce((s, r) => s + (r.os || 0), 0), baru: L.filter((r) => r.sf === 'Baru').length, per };
   },
+  /**
+   * v1.22: kartu Per RM / PRM-ARM = yang ber-pipeline (R.per, sesuai filter) + SEMUA nama yang boleh dipilih
+   * (daftar RM / PRM-ARM aktif dari server, sudah sesuai cakupan) yang belum punya pipeline di periode terpilih.
+   */
+  perNama(seg, R) {
+    const D = PIPE.data, f = this.f(), bd = D.bd || {}, q = f.q.trim().toLowerCase();
+    const punya = new Set(D.rows.filter((r) => r.seg === seg && (!f.per || r.per === f.per)).map((r) => r.np));
+    const kosong = [];
+    (D.opsi.rm[seg] || []).forEach((u) => {
+      if (!u || !u.npp || punya.has(u.npp) || (f.np && f.np !== u.npp)) return;
+      if (q && !(String(u.nama || '') + ' ' + u.npp).toLowerCase().includes(q)) return;
+      kosong.push({ np: u.npp, nm: u.nama || u.npp, n: 0, nom: 0, net: 0, bd: (bd[u.npp] || {}).bd || 0, deb: (bd[u.npp] || {}).n || 0, kosong: true });
+    });
+    kosong.sort((a, b) => String(a.nm).localeCompare(String(b.nm)));
+    return { isi: R.per, kosong };
+  },
   render() {
     const { esc, ic } = U;
     const seg = this.seg(), f = this.f(), D = PIPE.data;
@@ -68,12 +86,22 @@ Pages.pipeline = {
       ${kartu(seg === 'SME' ? 'up' : 'zap', '#0EA5E9', seg === 'SME' ? 'Total maks. menjadi' : 'Total net baki debet', U.rpJ(R.net), seg === 'SME' ? 'dari maks. saat ini ' + U.rpJ(R.mk) : 'Nominal − outstanding ' + U.rpJ(R.os))}
       ${kartu('bank', '#16A34A', 'Total baki debet ' + (seg === 'SME' ? 'RM' : 'PRM/ARM'), U.rpJ(R.bd), `${U.num(R.per.length)} ${seg === 'SME' ? 'RM' : 'PRM/ARM'} • data ${D.tgl ? esc(U.tgl(D.tgl)) : 'terbaru'}`)}
     </section>`;
-    if (R.per.length) {
-      const mx = Math.max(1, ...R.per.map((x) => x.nom));
-      h += `<section class="card pipe-rm"><div class="card-h pad"><div><h3>${ic('users', 18, 'pink')} Per ${seg === 'SME' ? 'RM' : 'PRM / ARM'}</h3><p>Nominal pipeline dibanding baki debet portofolio (base data tanggal terbaru)</p></div></div>
-        <div class="pipe-rm-l">${R.per.map((x) => `<div class="pipe-rm-i"><div class="pipe-rm-h"><span class="avatar xs">${esc(U.inisial(x.nm))}</span><div><b>${esc(x.nm)}</b><small class="tnum">NPP ${esc(x.np)} • ${U.num(x.n)} pipeline</small></div></div>
+    // v1.22: Per RM / PRM-ARM menampilkan SEMUA nama (yang belum punya pipeline juga) — langsung terlihat siapa yang belum
+    const NM = this.perNama(seg, R), lbl = seg === 'SME' ? 'RM' : 'PRM / ARM', rmF = f.rmF || '';
+    if (NM.isi.length || NM.kosong.length) {
+      const mx = Math.max(1, ...NM.isi.map((x) => x.nom));
+      const tampil = rmF === 'ada' ? NM.isi : rmF === 'belum' ? NM.kosong : NM.isi.concat(NM.kosong);
+      const tab = (v, t, n) => `<button type="button" class="chip sm${rmF === v ? ' on' : ''}" data-act="rmF" data-v="${v}" aria-pressed="${rmF === v}">${t} <b class="tnum">${U.num(n)}</b></button>`;
+      const kartuRm = (x) => x.kosong
+        ? `<div class="pipe-rm-i kosong"><div class="pipe-rm-h"><span class="avatar xs">${esc(U.inisial(x.nm))}</span><div><b>${esc(x.nm)}</b><small class="tnum">NPP ${esc(x.np)} • <span class="pipe-blm">Belum ada pipeline</span></small></div></div>
+          <div class="pipe-bar"><i style="width:0"></i></div>
+          <div class="pipe-rm-v"><span>Pipeline <b class="tnum muted">${U.rpJ(0)}</b></span><span>Baki debet <b class="tnum">${U.rpJ(x.bd)}</b> <small class="muted">${U.num(x.deb)} deb.</small></span></div></div>`
+        : `<div class="pipe-rm-i"><div class="pipe-rm-h"><span class="avatar xs">${esc(U.inisial(x.nm))}</span><div><b>${esc(x.nm)}</b><small class="tnum">NPP ${esc(x.np)} • ${U.num(x.n)} pipeline</small></div></div>
           <div class="pipe-bar"><i style="width:${Math.max(3, x.nom / mx * 100)}%"></i></div>
-          <div class="pipe-rm-v"><span>Pipeline <b class="tnum">${U.rpJ(x.nom)}</b></span><span>Baki debet <b class="tnum">${U.rpJ(x.bd)}</b> <small class="muted">${U.num(x.deb)} deb.</small></span></div></div>`).join('')}</div></section>`;
+          <div class="pipe-rm-v"><span>Pipeline <b class="tnum">${U.rpJ(x.nom)}</b></span><span>Baki debet <b class="tnum">${U.rpJ(x.bd)}</b> <small class="muted">${U.num(x.deb)} deb.</small></span></div></div>`;
+      h += `<section class="card pipe-rm"><div class="card-h pad"><div><h3>${ic('users', 18, 'pink')} Per ${lbl}</h3><p>Nominal pipeline dibanding baki debet portofolio (base data tanggal terbaru) • <b class="tx">${U.num(NM.isi.length)}</b> dari <b class="tx">${U.num(NM.isi.length + NM.kosong.length)}</b> ${lbl} memiliki pipeline${f.per ? ' di ' + esc(U.periodeLabel(f.per, true)) : ''}</p></div>
+        <div class="pipe-rm-f" role="group" aria-label="Saring ${lbl}">${tab('', 'Semua', NM.isi.length + NM.kosong.length)}${tab('ada', 'Ada pipeline', NM.isi.length)}${tab('belum', 'Belum ada', NM.kosong.length)}</div></div>
+        ${tampil.length ? `<div class="pipe-rm-l">${tampil.map(kartuRm).join('')}</div>` : `<p class="muted pipe-rm-0">${rmF === 'belum' ? 'Semua ' + lbl + ' sudah memiliki pipeline.' : 'Belum ada ' + lbl + ' yang memiliki pipeline.'}</p>`}</section>`;
     }
     // --- filter
     h += `<div class="card fbar"><div class="row-g wrap">
@@ -217,6 +245,7 @@ Pages.pipeline = {
     q: (el) => { Pages.pipeline.f().q = el.value; const P = Pages.pipeline, t = document.getElementById('pipeTbl'); if (t) t.innerHTML = P.tabel(P.seg(), P.rows(P.seg())); },
     per: (el) => { Pages.pipeline.f().per = el.value; App.render({ tetap: true }); },
     np: (el) => { Pages.pipeline.f().np = el.value; App.render({ tetap: true }); },
+    rmF: (el) => { Pages.pipeline.f().rmF = el.dataset.v || ''; App.render({ tetap: true }); },          // v1.22: Semua / Ada / Belum ada pipeline
     xlsx: () => {
       const P = Pages.pipeline, seg = P.seg(), L = P.rows(seg);
       if (!L.length) return U.toast('Tidak ada pipeline untuk diunduh.', 'warn');

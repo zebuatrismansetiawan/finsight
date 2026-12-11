@@ -1632,3 +1632,22 @@ button.pv-d.pv-dk:hover, button.pv-d.pv-dk:focus-visible { background: var(--sof
 .pv-rc-j.j-turun { background: #FFF7ED; color: #C2410C; } .pv-rc-j.j-lunas { background: #FEF2F2; color: #B91C1C; }
 .pv-rc-j.j-masuk, .pv-rc-j.j-keluar { background: #F5F3FF; color: #6D28D9; }
 @media (max-width: 767px) { .pv-rc-s { margin-left: 0; text-align: left; } .pv-rc-h b { font-size: 15px; } .pv-rc-w { max-height: 55vh; } }
+
+/* ==========================================================================
+   v1.22 — Header tabel Movement Performance: rata tengah (horizontal & vertikal), huruf lebih tegas
+   ========================================================================== */
+.pv-t thead th, .tbl.pv-t thead th.num, .pv-t thead th.pv-nm { text-align: center; vertical-align: middle; font-size: 11.5px; font-weight: 700; letter-spacing: .045em; line-height: 15px; color: #334155; padding-top: 11px; padding-bottom: 11px; }
+.pv-t thead th:not(.pv-grp) { background: linear-gradient(180deg, #FBFAFF 0%, #F3F1FA 100%); border-bottom: 1px solid var(--bd2); }
+.pv-t thead th.pv-grp { font-size: 12px; letter-spacing: .08em; padding-top: 8px; padding-bottom: 8px; }
+.pv-t thead th.pv-kini { background: linear-gradient(180deg, #FFF7FA 0%, #FDE7F1 100%); color: #9D174D; }
+.pv-t thead tr:first-child th[rowspan] { border-bottom: 1px solid var(--bd2); }
+@media (max-width: 767px) { .pv-t thead th, .tbl.pv-t thead th.num, .pv-t thead th.pv-nm { font-size: 10.5px; line-height: 13px; padding-top: 8px; padding-bottom: 8px; } }
+
+/* v1.22 — Pipeline: Per RM / PRM-ARM menampilkan semua nama (yang belum ada pipeline ikut tampil) */
+.pipe-rm-f { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.pipe-rm-f .chip.sm { font-family: inherit; display: inline-flex; align-items: center; gap: 6px; }
+.pipe-rm-f .chip b { font-weight: 700; opacity: .85; }
+.pipe-rm-i.kosong { background: var(--soft2); border-style: dashed; }
+.pipe-rm-i.kosong .avatar { filter: grayscale(.6); opacity: .8; }
+.pipe-blm { display: inline-block; padding: 0 7px; border-radius: 99px; background: var(--warn-bg); color: var(--warn); font-weight: 600; font-size: 10.5px; line-height: 17px; }
+.pipe-rm-0 { padding: 4px 22px 18px; margin: 0; font-size: 13px; }

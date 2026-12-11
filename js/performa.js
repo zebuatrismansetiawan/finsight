@@ -3,7 +3,7 @@
    Mengikuti Excel "Movement SME" & "Movement SBP":
    - Sub-page SME & SBP. Grafik garis Baki Debet Januari–Desember tahun berjalan
      (pimpinan: total segmen; RM / PRM / ARM: miliknya sendiri).
-   - Tabel Movement: Baki Debet posisi akhir bulan (Jan 26 … Nov 26) + kolom terkini (mis. 02 Dec 26)
+   - Tabel Movement: Baki Debet posisi akhir bulan (v1.22: Dec 25, Jan 26 … Nov 26) + kolom terkini (mis. 02 Dec 26)
      langsung dari database, kenaikan / penurunan (▲ / ▼) dibanding bulan sebelumnya. Bulan yang tampil
      bisa dipilih / diciutkan (bawaan: 3 bulan terakhir + terkini).
    - SME : Proyeksi BD = BD akhir bulan lalu + Pipeline − Angsuran − Penurunan + Pencairan Eksisting + Optimalisasi (v1.18)
@@ -16,6 +16,8 @@
      (jendela langsung tertutup, angka & proyeksi tabel berubah seketika, server menyimpan di latar;
      gagal → angka dikembalikan + pesan). Baris RM / PRM / ARM dengan Baki Debet 0 (terkini & bulan lalu)
      tanpa isian disembunyikan — bisa ditampilkan lagi; total tetap mencakup semua.
+   - v1.22 (gas-scale-turbo): rincian ▲ / ▼ diambil saat kursor / jari mendekat (niat), klik berbagi proses yang
+     sama & hasil disimpan per sesi; server menyajikan dari cache (0 bacaan sheet). Header tabel rata tengah.
    ========================================================================== */
 'use strict';
 
@@ -51,7 +53,7 @@ const PerfData = {
     return PERF.jalan;
   },
   /** Keluar / ganti pengguna. */
-  hapus() { Object.assign(PERF, { d: null, t: 0, jalan: null, galat: '', lama: false, seg: '', bulan: null, antre: {}, nSimpan: 0, bd0: false, rinci: null }); }
+  hapus() { Object.assign(PERF, { d: null, t: 0, jalan: null, galat: '', lama: false, seg: '', bulan: null, antre: {}, nSimpan: 0, bd0: false, rinci: null, rinciJalan: null }); }
 };
 
 /** Garis halus monoton (Fritsch–Carlson) untuk deret titik [[x, y], …]. */
@@ -262,7 +264,7 @@ Pages.performance = {
     const chips = D.kolom.map((k) => `<button type="button" class="chip sm${pilih.has(k.p) ? ' on' : ''}${k.t ? '' : ' kosong'}" data-act="bln" data-p="${k.p}" aria-pressed="${pilih.has(k.p)}" title="${k.t ? 'Posisi ' + esc(perfTgl(k.t)) : 'Belum ada data bulan ini'}">${esc(perfLbl(k.p))}</button>`).join('');
     const baris = (r) => {
       const isi = (f) => {
-        if (sbp && f === 'an') return `<td class="num">${U.rpS(r.an)}<small class="muted">otomatis</small></td>`;
+        if (sbp && f === 'an') return `<td class="num">${U.rpS(r.an)}</td>`;                       // v1.22: tanpa tulisan "otomatis"
         return r.ubah ? `<td class="num"><button type="button" class="pv-isi" data-act="isi" data-k="${esc(r.k)}" title="Isi / ubah">${U.rpS(r[f])}</button></td>` : `<td class="num">${U.rpS(r[f])}</td>`;
       };
       return `<tr${r._sync ? ' class="pv-sync" title="Menyimpan…"' : ''}>
@@ -285,7 +287,7 @@ Pages.performance = {
         <div class="pv-bln-a"><button type="button" class="btn-link" data-act="blnN" data-n="3">3 terakhir</button><button type="button" class="btn-link" data-act="blnN" data-n="99">Semua</button><button type="button" class="btn-link" data-act="blnN" data-n="0">Ciutkan</button></div></div>
       <div class="tbl-wrap pv-wrap"><table class="tbl sm pv-t">
         <thead><tr><th rowspan="2" class="pv-nm">Nama ${sbp ? 'PRM / ARM' : 'RM'}</th><th colspan="${K.length + 1}" class="pv-grp">Baki Debet</th>
-          ${kolIsi.map(([, l]) => `<th rowspan="2" class="num">${l}${sbp && l === 'Angsuran' ? '<small>otomatis</small>' : ''}</th>`).join('')}<th rowspan="2" class="num">Proyeksi BD</th><th rowspan="2" class="num">Proyeksi Vs<br>Baki Debet</th></tr>
+          ${kolIsi.map(([, l]) => `<th rowspan="2" class="num">${l}</th>`).join('')}<th rowspan="2" class="num">Proyeksi BD</th><th rowspan="2" class="num">Proyeksi Vs<br>Baki Debet</th></tr>
           <tr>${K.map((k) => `<th class="num" title="${k.t ? 'Posisi ' + esc(perfTgl(k.t)) : 'Belum ada data'}">${esc(perfLbl(k.p))}</th>`).join('')}<th class="num pv-kini">${esc(perfTgl(D.tgl))}</th></tr></thead>
         <tbody>${rows.length ? rows.map(baris).join('') : `<tr><td class="pv-nm muted" colspan="${K.length + kolIsi.length + 4}">Semua ${sbp ? 'PRM / ARM' : 'RM'} di sini ber-Baki Debet 0.</td></tr>`}</tbody>${total}</table></div>
       ${nBd0 ? `<div class="pv-bd0">${ic(PERF.bd0 ? 'eye' : 'eyeoff', 14)}<span>${PERF.bd0 ? `Menampilkan <b>${U.num(nBd0)}</b> baris Baki Debet 0.` : `<b>${U.num(nBd0)}</b> ${sbp ? 'PRM / ARM' : 'RM'} dengan Baki Debet 0 (terkini & ${esc(perfLbl(D.dasar.p))}) tanpa isian disembunyikan.`}${S.rows.length > 1 && D.semua ? ' Total tetap mencakup semua.' : ''}</span><button type="button" class="btn-link" data-act="bd0">${PERF.bd0 ? 'Sembunyikan' : 'Tampilkan'}</button></div>` : ''}
@@ -300,20 +302,37 @@ Pages.performance = {
     const prev = m === 1 ? (y - 1) + '-12' : y + '-' + String(m - 1).padStart(2, '0');
     return L.includes(p) && L.includes(prev);
   },
+  /** v1.22: kunci rincian per sesi (segmen, RM, kolom, posisi data). */
+  kunciRinci(k, p) { const D = PERF.d; return [PERF.seg, k, p, D ? D.tgl : '', ((D && D.rinci) || []).join(',')].join('|'); },
+  /**
+   * v1.22 (gas-scale-turbo): ambil rincian sekali — niat (kursor / jari / fokus pada angka ▲ / ▼) dan klik berbagi
+   * satu proses server; hasil disimpan selama sesi (klik ulang = instan, 0 panggilan).
+   */
+  ambilRinci(k, p) {
+    const D = PERF.d;
+    if (!D) return Promise.resolve(null);
+    const kunci = this.kunciRinci(k, p), seg = PERF.seg;
+    if (PERF.rinci && PERF.rinci[kunci]) return Promise.resolve(PERF.rinci[kunci]);
+    PERF.rinciJalan = PERF.rinciJalan || {};
+    if (PERF.rinciJalan[kunci]) return PERF.rinciJalan[kunci];
+    const pr = Api.call('performa.rincian', { seg, k, p }, { timeout: 90000 }).then((res) => {
+      delete PERF.rinciJalan[kunci];
+      if (res && res.success) { PERF.rinci = PERF.rinci || {}; PERF.rinci[kunci] = res; }
+      return res;
+    }, (e) => { delete PERF.rinciJalan[kunci]; return { success: false, message: (e && e.message) || 'Rincian belum dapat dimuat.' }; });
+    PERF.rinciJalan[kunci] = pr;
+    return pr;
+  },
   async rinci(k, p) {
     const { esc, ic } = U;
     const D = PERF.d, seg = PERF.seg, S = D.seg[seg];
     if (!D || !S) return;
     const row = S.rows.find((r) => r.k === k);
     const nama = k === '*' ? 'Total ' + seg : (row ? row.nama : k);
+    const siap = PERF.rinci && PERF.rinci[this.kunciRinci(k, p)];
     const m = U.modal({ title: 'Rincian naik / turun — ' + nama, size: 'xl', cls: 'pv-rc-m',
-      body: `<div class="pv-rc" id="pvRc"><p class="muted"><span class="spin"></span> Mencocokkan debitur per rekening…</p></div>` });
-    const kunci = [seg, k, p, D.tgl, (D.rinci || []).join(',')].join('|');
-    let res = PERF.rinci && PERF.rinci[kunci];
-    if (!res) {
-      res = await Api.call('performa.rincian', { seg, k, p }, { timeout: 90000 });
-      if (res && res.success) { PERF.rinci = PERF.rinci || {}; PERF.rinci[kunci] = res; }
-    }
+      body: `<div class="pv-rc" id="pvRc">${siap ? '' : '<p class="muted"><span class="spin"></span> Mencocokkan debitur per rekening…</p>'}</div>` });
+    const res = siap || await this.ambilRinci(k, p);                   // v1.22: sudah diambil saat kursor / jari mendekat → tanpa menunggu
     const box = m.el.querySelector('#pvRc');
     if (!box) return;
     if (!res || !res.success) { box.innerHTML = `<div class="alert alert-warn">${ic('alertc', 16)}<div>${esc((res && res.message) || 'Rincian belum dapat dimuat.')}</div></div>`; return; }
@@ -521,6 +540,17 @@ Pages.performance = {
   // ---------------------------------------------------------------- siklus halaman
   mount(root) {
     pasangAksi(root, this);
+    if (!root._pvNiat) {                                                  // v1.22: niat membuka rincian ▲ / ▼ → ambil lebih dulu
+      root._pvNiat = true;
+      const niat = (e) => {
+        const b = e.target && e.target.closest && e.target.closest('.pv-dk[data-act="rinci"]');
+        if (!b || !root.contains(b) || App.halaman !== 'performance') return;
+        Pages.performance.ambilRinci(b.dataset.k, b.dataset.p);
+      };
+      root.addEventListener('pointerover', niat, { passive: true });
+      root.addEventListener('touchstart', niat, { passive: true });
+      root.addEventListener('focusin', niat);
+    }
     if (PERF.d) this.pasangGrafik(root);
     const ch = root.querySelector('.pv-chips .chip.on:last-of-type') || root.querySelector('.pv-chips .chip:last-child');   // HP: bulan terbaru terlihat
     if (ch && ch.parentElement.scrollWidth > ch.parentElement.clientWidth) ch.parentElement.scrollLeft = ch.parentElement.scrollWidth;

@@ -352,8 +352,7 @@ window.DemoAPI = (() => {
   function perfMovement(u) {
     const cak = perfCakMv(u), cakSbp = perfCakSbp(u), D = ds(), tgl = D.tgl || HARI, kini = agregatRm(D.rows);
     const per = tgl.slice(0, 7), th = tgl.slice(0, 4), dasarP = perfGeser(per, -1);
-    const kolom = [];
-    if (dasarP.slice(0, 4) !== th) kolom.push(dasarP);
+    const kolom = [(Number(th) - 1) + '-12'];                                  // v1.22: Desember tahun lalu (mis. Dec 25)
     for (let m = 1; m < Number(per.slice(5, 7)); m++) kolom.push(th + '-' + String(m).padStart(2, '0'));
     const R = {}, tP = {};
     kolom.concat([dasarP]).forEach((p) => { if (R[p]) return; const t = akhirBulan(p); R[p] = riwayatDemo[p] || (riwayatDemo[p] = agregatRm(barisTgl(t, rows))); tP[p] = t; });
@@ -1076,10 +1075,11 @@ window.DemoAPI = (() => {
       case 'pipeline.list': {
         const cak = pipeCak(u), L = pipe.filter((r) => bolehPipe(cak, r, u)).map((r) => Object.assign({}, r));
         const npps = {}; L.forEach((r) => { npps[r.np] = 1; });
-        const bd = {}; ds().rows.forEach((x) => { if (!npps[x[27]] || x[10] !== 'Aktif') return; const t = bd[x[27]] || (bd[x[27]] = { bd: 0, n: 0 }); t.bd += x[8]; t.n++; });
         const opsi = { SME: opsiRm('SME'), SBP: opsiRm('SBP') };
         if (!cak.semua) Object.keys(opsi).forEach((k) => { opsi[k] = opsi[k].filter((x) => cak.npp.includes(x.npp)); }); else if (cak.s) Object.keys(opsi).forEach((k) => { if (k !== cak.s) opsi[k] = []; });
         if (cak.seg) Object.keys(opsi).forEach((k) => { if (k !== cak.seg) opsi[k] = []; });
+        Object.keys(opsi).forEach((k) => opsi[k].forEach((x) => { npps[x.npp] = 1; }));   // v1.22: baki debet semua RM / PRM-ARM (yang belum ada pipeline juga)
+        const bd = {}; ds().rows.forEach((x) => { if (!npps[x[27]] || x[10] !== 'Aktif') return; const t = bd[x[27]] || (bd[x[27]] = { bd: 0, n: 0 }); t.bd += x[8]; t.n++; });
         return ok({ rows: L, bd, tgl: tglList()[0] || '', me: u.npp, segIzin: cak.seg || '', cakupan: cak.semua ? (cak.s || 'semua') : (cak.npp.length > 1 ? 'bawahan' : 'sendiri'), opsi: Object.assign({ rm: opsi, spoke: aksesD().unit }, PIPE_OPSI), periode: PERIODE });
       }
       case 'pipeline.simpan': {

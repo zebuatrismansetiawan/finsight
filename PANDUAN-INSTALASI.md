@@ -1,10 +1,86 @@
-# Panduan Instalasi FinSight v1.21.0
+# Panduan Instalasi FinSight v1.22.0
 
 Monitoring Portofolio Kredit & Penagihan — Google Apps Script (backend REST API) + frontend PWA (GitHub Pages / Vercel) + Cloudflare Worker (wajib sejak v1.12) & Turnstile (opsional, disarankan)
 
 ---
 
-## ⬆️ Upgrade ke v1.21.0 (dari v1.20.0)
+## ⬆️ Upgrade ke v1.22.0 (dari v1.21.0)
+
+Data debitur, sheet & kolom lama, akun, kata sandi, authenticator, token Fonnte, logo, URL `/exec`, **Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` tidak berubah.** Pengguna **tidak** perlu login ulang. **Tidak ada sheet atau kolom baru.** Fitur lain di luar butir di bawah tidak diubah.
+
+| # | Bagian | Perubahan |
+|---|---|---|
+| 1 | **Performance — kolom Dec 25** (SME & SBP) | Pilihan bulan & tabel Movement kini **Dec 25, Jan 26, Feb 26 … Nov 26** + kolom terkini (mis. *08 Dec 26*). Angka Dec 25 diambil dari database seperti bulan lain (posisi akhir bulan 31/12/2025). Karena itu **Jan 26 kini punya ▲ / ▼** dibanding Dec 25, dan bisa diklik bila rincian Dec 25 tersedia. Selama data Desember 2025 belum ada, kolom tetap tampil dengan tanda **–**. Grafik tetap Jan–Des tahun berjalan. Saat bulan berjalan Januari, kolomnya tetap *Desember tahun lalu* saja (seperti sebelumnya). |
+| 2 | **Performance — rincian ▲ / ▼ cepat** *(gas-scale-turbo)* | Lihat tabel *Hasil ukur* di bawah. Server: baris tiap bulan disimpan di cache **beralamat isi** (tidak lagi hangus setiap ada unggahan data harian), posisi blok sheet di-cache, baris terkini di-cache, dan pemicu warmup 5 menit menyiapkan semuanya → klik **tidak membaca sheet sama sekali**. Browser: rincian **mulai diambil saat kursor / jari mendekati angka** (sebelum diklik); niat + klik berbagi 1 proses; membuka ulang rincian yang sama = instan tanpa server. |
+| 3 | **Performance SBP — Angsuran** | Tulisan **"otomatis"** di header & sel kolom Angsuran dihilangkan (angkanya tetap dari kolom Angsuran database). |
+| 4 | **Header tabel Performance** | Semua judul kolom **rata tengah** (horizontal & vertikal), huruf 11,5 px tebal dengan latar gradasi lembut; kolom terkini bernuansa merah muda. Di HP menyesuaikan (10,5 px). |
+| 5 | **Pipeline SME & SBP — semua nama RM / PRM-ARM** | Bagian **Per RM / Per PRM / ARM** kini menampilkan **semua** RM (SME) / PRM-ARM (SBP) yang aktif sesuai hak lihat Anda — yang **belum punya pipeline** ikut tampil dengan tanda **Belum ada pipeline** (beserta baki debetnya). Ringkasan *x dari y RM memiliki pipeline* + saringan **Semua · Ada pipeline · Belum ada**. Filter periode & nama tetap berlaku. Kartu KPI di atas (Jumlah pipeline, Total nominal, Total baki debet RM ber-pipeline) **tidak berubah**. |
+
+**Hasil ukur — klik ▲ / ▼** (simulator Apps Script; data fiktif seukuran produksi: ±2.900 rekening per tanggal, 13 bulan, `Riwayat_Debitur` ±37.700 baris)
+
+| Momen | v1.21 (sel sheet dibaca) | v1.22 (sel sheet dibaca) |
+|---|---|---|
+| Klik pertama sebuah bulan (setelah pemicu) | **84.100** (kolom Periode 37.700 + 2 blok bulan) | **0** |
+| Klik bulan apa pun setelah unggah data harian | **84.100** lagi (cache semua bulan hangus) | **0** (hanya bulan berjalan yang dihitung ulang) |
+| Klik kolom terkini | 0 sel, tapi seluruh base data terbaru dibuka & dihitung ulang | **0** — baris terkini sudah siap di cache |
+| Niat (kursor / jari) + klik pada angka yang sama | 1 panggilan, mulai saat diklik | 1 panggilan, **mulai sebelum diklik** |
+| Membuka ulang rincian yang sama | 0 panggilan | 0 panggilan |
+
+Waktu yang tersisa per klik adalah perjalanan jaringan + start Apps Script (±1–2 detik), dan bila kursor / jari sudah mendekat sebelum klik, waktu itu sebagian besar sudah berjalan.
+
+**Struktur database baru** — **tidak ada.** Sheet `Riwayat_Debitur` (v1.21) dipakai apa adanya; ia menyimpan 13 bulan terakhir, sehingga saat data terbaru Desember 2026, rentangnya **Dec 25 – Dec 26**. Properti skrip baru (otomatis, bukan rahasia): `VER_rwdm` — hanya muncul bila sheet `Riwayat_Debitur` diedit manual.
+
+**Cara mengisi kolom Dec 25** (pilih salah satu):
+
+| Cara | Hasil |
+|---|---|
+| **Import base data tanggal 31/12/2025** lewat menu import yang biasa (spreadsheet lain, format sama) | Kolom **Dec 25** terisi **dan** ▲ / ▼ Jan 26 bisa diklik (rincian per debitur). Dihitung otomatis oleh pemicu ±5–15 menit, atau langsung dengan menjalankan `hitungRiwayatPerforma` lalu `siapkanRincianPerforma`. |
+| **Performance → Riwayat bulan lalu** (Super Admin) dari spreadsheet base data Desember 2025 | Kolom **Dec 25** terisi (angka per RM); ▲ / ▼ Jan 26 tampil tetapi **tidak bisa diklik** (unggah manual tidak menyimpan rincian per rekening). |
+
+**A. Backend (Apps Script)** — berkas berubah: `Kode`, `Data`, `Performa`, `Pipeline`.
+
+1. Di PowerShell:
+   ```powershell
+   cd "C:\Users\User Account\Desktop\0 APP SCRIPT\1. REPOSITORI\4. FINSIGHT\ME\finsight-backend\gas"
+   clasp.cmd push
+   ```
+   (Atau manual: ganti **seluruh isi** `Kode`, `Data`, `Performa`, `Pipeline` → Simpan.)
+2. **Deploy → Kelola deployment → ✏️ Edit → Versi: Versi baru → Deploy.** URL `/exec` tetap sama.
+3. **Siapkan cache rincian sekarang (disarankan, sekali):** di editor Apps Script pilih fungsi **`siapkanRincianPerforma`** → **Jalankan** (±10–60 detik). Tanpa langkah ini, pemicu warmup menyiapkannya sendiri dalam ±5 menit; selama itu klik pertama tiap bulan masih membaca sheet sekali.
+
+**B. Frontend (Vercel / GitHub Pages)** — berkas berubah: `index.html`, `sw.js`, `css/style.css`, `js/app.js`, `js/api.js`, `js/performa.js`, `js/pipeline.js`, `js/demo.js`, `PANDUAN-INSTALASI.md`.
+
+1. Di PowerShell:
+   ```powershell
+   cd "C:\Users\User Account\Desktop\0 APP SCRIPT\1. REPOSITORI\4. FINSIGHT\ME\finsight-frontend"
+   git add index.html sw.js css/style.css js/app.js js/api.js js/performa.js js/pipeline.js js/demo.js PANDUAN-INSTALASI.md
+   git commit -m "FinSight v1.22.0 - kolom Dec 25, rincian naik turun cepat, pipeline semua RM, header Performance rata tengah"
+   git push
+   ```
+2. Tunggu Vercel **Ready** → buka **https://finsightbbjba.vercel.app/sw.js** harus tertulis `finsight-v1.22.0` → buka aplikasi → **Ctrl+Shift+R** → footer **v1.22.0**.
+
+> **Urutan: backend dulu, baru frontend.** Kolom Dec 25, rincian cepat & nama tanpa pipeline membutuhkan backend v1.22. Frontend baru dengan backend lama tetap berjalan (kolom & daftar nama seperti v1.21); frontend lama dengan backend baru juga aman.
+
+**C. Cloudflare Worker** — **tidak berubah**.
+
+**D. Setelah upgrade — cek cepat**
+
+| # | Cek | Hasil yang benar |
+|---|---|---|
+| 1 | Performance → SME → **Semua** (pilihan bulan) | Kolom pertama **Dec 25** (bertanda – bila data Desember 2025 belum ada) |
+| 2 | Performance → **SBP** | Header **Angsuran** & selnya tanpa tulisan *otomatis* |
+| 3 | Header tabel Performance | Semua judul kolom di tengah sel |
+| 4 | Arahkan kursor ke angka ▲ / ▼ lalu klik | Rincian tampil tanpa lama menunggu "Mencocokkan debitur per rekening…" |
+| 5 | Pipeline SME / SBP | Bagian *Per RM / Per PRM / ARM* memuat semua nama; yang belum ada pipeline bertanda *Belum ada pipeline* |
+
+> **Catatan v1.22**
+> - Dec 25 hanya bisa dirinci bila datanya masuk lewat **import base data** (31/12/2025). Ketika data Januari 2027 nanti masuk, rentang 13 bulan bergeser sendiri (Jan 26 – Jan 27) dan kolom bulan menjadi *Dec 26* saja (tahun berjalan berganti).
+> - Daftar nama Pipeline mengikuti **Pengguna & Peran**: RM / PRM-ARM berstatus **Aktif**. Pengguna Nonaktif tidak tampil kecuali masih punya pipeline.
+> - Edit langsung sheet `Riwayat_Debitur` tetap tidak disarankan; bila terjadi, cache rincian otomatis dibaca ulang.
+> - **Uji otomatis backend**: `node test/v122.test.js` → **43 lulus**; `v121` → **43**; `v120` → **43**; `v119` → **29**; `v118` → **44**; `v117` → **69**; `v116` → **67**; `v115` → **37**; `v114` → **47**; `v113` → **48**; `tahap-a` → **146 lulus**.
+
+<details>
+<summary><b>Riwayat: upgrade v1.21.0 (dari v1.20.0) — filter produk pilih banyak, cakupan BBM/PRM, rincian naik / turun Movement</b></summary>
 
 Data debitur, sheet & kolom lama, akun, kata sandi, authenticator, token Fonnte, logo, URL `/exec`, **Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` tidak berubah.** Pengguna **tidak** perlu login ulang. Fitur lain di luar butir di bawah tidak diubah.
 
@@ -68,6 +144,8 @@ Properti skrip baru (otomatis, bukan rahasia): `RWD_SIDIK`. Tidak ada kolom baru
 > - Rincian ▲ / ▼ mencocokkan **Rek Pinjaman**. Rekening yang nomornya berganti (mis. restrukturisasi dengan rekening baru) tercatat *Lunas* di posisi lama & *Baru* di posisi baru.
 > - Bulan yang riwayatnya berasal dari **unggah manual** (*Riwayat bulan lalu*) tidak punya rincian per rekening, sehingga angkanya tidak bisa diklik.
 > - **Uji otomatis backend**: `node test/v121.test.js` → **43 lulus**; `v120` → **43**; `v119` → **29**; `v118` → **44**; `v117` → **69**; `v116` → **67**; `v115` → **37**; `v114` → **47**; `v113` → **48**; `tahap-a` → **146 lulus**.
+
+</details>
 
 <details>
 <summary><b>Riwayat: upgrade v1.20.0 (dari v1.19.0) — penampil PDF Juklak, isian Performance instan, angka bulan sesuai database</b></summary>
