@@ -89,7 +89,7 @@ const XLSX = (() => {
       meta: G.s({ i: true, sz: 9, c: '64748B', ah: 'left' }),
       kpL: G.s({ b: true, sz: 8, c: '9D174D', bg: 'FDF2F8', bd: 'kp', ah: 'left', ind: 1 }),
       kpV: G.s({ b: true, sz: 12, c: '0F172A', bg: 'FDF2F8', bd: 'kp', ah: 'left', ind: 1 }),
-      hdr: (a) => G.s({ b: true, sz: 9, c: '831843', bg: 'FDF2F8', bd: 'hdr', ah: AH[a] || 'left', wrap: true })
+      hdr: () => G.s({ b: true, sz: 10.5, c: '831843', bg: 'FCE7F3', bd: 'hdr', ah: 'center', av: 'center', wrap: true })   // v1.24: judul kolom rata tengah (horizontal & vertikal), huruf 10,5 tebal
     };
     sheets.forEach((sh, si) => {
       const cols = sh.cols.map((c) => Object.assign({}, c, { t: ALIAS_T[c.t] || c.t || 'teks', a: c.a || ((ALIAS_T[c.t] || c.t) === 'rp' || (ALIAS_T[c.t] || c.t) === 'num' || (ALIAS_T[c.t] || c.t) === 'pct' ? 'r' : 'l') }));
@@ -138,7 +138,7 @@ const XLSX = (() => {
       r++;
       // Header tabel
       const hdr = r;
-      baris(cols.map((c, i) => cell(colName(i) + r, c.h, st.hdr(c.a))).join(''), 30);
+      baris(cols.map((c, i) => cell(colName(i) + r, c.h, st.hdr(c.a))).join(''), 34);                  // v1.24: baris judul sedikit lebih tinggi
       // Data
       sh.rows.forEach((row, ri) => {
         const zebra = ri % 2 ? 'FBFAFE' : null;

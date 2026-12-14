@@ -1651,3 +1651,47 @@ button.pv-d.pv-dk:hover, button.pv-d.pv-dk:focus-visible { background: var(--sof
 .pipe-rm-i.kosong .avatar { filter: grayscale(.6); opacity: .8; }
 .pipe-blm { display: inline-block; padding: 0 7px; border-radius: 99px; background: var(--warn-bg); color: var(--warn); font-weight: 600; font-size: 10.5px; line-height: 17px; }
 .pipe-rm-0 { padding: 4px 22px 18px; margin: 0; font-size: 13px; }
+
+/* ==========================================================================
+   v1.24 — Pipeline: progress berwarna, aksi massal, Prospek / Rencana SME / Jatuh Tempo, jenis inputan
+   ========================================================================== */
+.pipe-pg { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px 3px 8px; border-radius: 99px; border: 1px solid transparent; color: var(--c); font-weight: 800; font-size: 11.5px; letter-spacing: .01em; white-space: nowrap; }
+.pipe-pg .ic { flex: none; }
+.pipe-cb { width: 38px; }
+.tbl-pipe .pipe-cb input { width: 17px; height: 17px; }
+.pipe-bulk { gap: 10px; padding: 9px 18px; background: #FBFAFE; }
+.pipe-bulk.on { background: linear-gradient(90deg, #FFF1F7 0%, #F5F3FF 100%); border-bottom-color: #F3D3E4; }
+.pipe-bulk-n { font-size: 12.5px; color: var(--tx2); display: inline-flex; align-items: center; gap: 6px; }
+.pipe-bulk.on .pipe-bulk-n b { color: var(--pink-d); font-size: 14px; }
+.pipe-bulk-pg { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.pipe-pgb { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 0; border-radius: 99px; background: var(--c); color: #fff; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer;
+  box-shadow: 0 2px 8px -2px var(--c); transition: transform .12s ease, filter .12s ease, opacity .12s ease; }
+.pipe-pgb:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.06); }
+.pipe-pgb:disabled { opacity: .38; box-shadow: none; cursor: not-allowed; }
+.pipe-rc .card-h { align-items: center; }
+.pipe-rc h3 { display: inline-flex; align-items: center; gap: 8px; }
+.pipe-rc-ic { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 9px; color: var(--c); background: color-mix(in srgb, var(--c) 13%, #fff); }
+.pipe-rc-0 { padding: 6px 22px 20px; margin: 0; font-size: 13px; }
+.pipe-rc-t td { vertical-align: middle; }
+.pipe-jtc { min-width: 220px; }
+.pipe-jtp-w { position: relative; display: flex; align-items: center; }
+.pipe-jtp-w .pipe-jtp { width: 100%; height: 34px; padding: 0 30px 0 10px; font-size: 13px; border-radius: 9px; }
+.pipe-jtp-s { position: absolute; right: 9px; width: 10px; height: 10px; border-radius: 50%; background: transparent; transition: background .2s; }
+.pipe-jtp-s.jalan { background: #F59E0B; } .pipe-jtp-s.ok { background: #16A34A; } .pipe-jtp-s.gagal { background: #E11D48; }
+.pipe-jtc small { display: block; margin-top: 3px; font-size: 11px; }
+.pipe-jtd { display: inline-block; padding: 3px 9px; border-radius: 8px; background: #FEF3C7; color: #92400E; font-weight: 700; font-size: 12px; }
+.pipe-jenis { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; padding: 4px; border-radius: 14px; background: var(--soft2); }
+.pipe-jn { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; padding: 6px 12px; border: 0; border-radius: 10px; background: transparent; color: var(--tx2); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+@media (hover: hover) { .pipe-jn:hover { color: var(--pink-d); background: #fff; } }
+.pipe-jn.on { background: #fff; color: var(--pink-d); box-shadow: 0 1px 4px rgba(15, 23, 42, .1); font-weight: 700; }
+.pipe-ro { min-height: 40px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: var(--rc); background: var(--soft2); font-size: 13.5px; }
+.pipe-rc-f { border-left: 3px solid var(--c); padding-left: 14px; }
+.pipe-rc-note { display: flex; align-items: center; gap: 6px; margin: 14px 0 0; font-size: 12px; color: var(--tx2); }
+.pv-oto { display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 6px; background: #F0F9FF; color: #075985; font-variant-numeric: tabular-nums; cursor: help; }
+.pv-oto .ic { opacity: .7; }
+@media (max-width: 767px) {
+  .pipe-bulk { padding: 9px 12px; }
+  .pipe-pgb { height: 30px; padding: 0 10px; font-size: 12px; }
+  .pipe-jn { flex: 1 1 45%; font-size: 12.5px; }
+  .pipe-rc-0 { padding: 6px 14px 16px; }
+}

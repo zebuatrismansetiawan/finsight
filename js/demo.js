@@ -279,11 +279,28 @@ window.DemoAPI = (() => {
     { id: 'PL-DEMO-2', seg: 'SME', per: PERIODE, nm: 'CV Contoh Teknik Mandiri', bu: 'Jasa konstruksi', np: '20002', rm: 'Dani Irawan', sf: 'Tambahan', jk: 'KI', fk: '', mk: 2e9, mm: 3.5e9, rc: 1.5e9, os: 0, nom: 0, net: 0, sp: 'KC Tambun', kw: '', rb: '', w1: 'Penawaran tambahan plafon', w2: '', w3: '', w4: '', w5: '', pt: '', pk: '', pp: '45 karyawan', dibuat: Date.now() - 4e8, oleh: '20002 Dani Irawan', diubah: Date.now() - 4e8, olehU: '20002 Dani Irawan' },
     { id: 'PL-DEMO-3', seg: 'SBP', per: PERIODE, nm: 'Toko Contoh Berkah', bu: 'Toko kelontong', np: '40001', rm: 'Hendra Wijaya', sf: 'Tambahan', jk: 'BWU Reguler', fk: 'KMK', mk: 0, mm: 0, rc: 0, os: 1.2e8, nom: 3e8, net: 1.8e8, sp: '', kw: 'BM', rb: 'W3', w1: '', w2: '', w3: '', w4: '', w5: '', pt: '', pk: '', pp: '', dibuat: Date.now() - 3e8, oleh: '40001 Hendra Wijaya', diubah: Date.now() - 3e8, olehU: '40001 Hendra Wijaya' },
     { id: 'PL-DEMO-4', seg: 'SBP', per: PERIODE, nm: 'Usaha Contoh Laundry', bu: 'Jasa laundry', np: '40001', rm: 'Hendra Wijaya', sf: 'Baru', jk: 'KUR', fk: 'KMK', mk: 0, mm: 0, rc: 0, os: 0, nom: 1.5e8, net: 1.5e8, sp: '', kw: 'AH', rb: 'W2', w1: '', w2: '', w3: '', w4: '', w5: '', pt: '', pk: '', pp: '', dibuat: Date.now() - 2e8, oleh: '40001 Hendra Wijaya', diubah: Date.now() - 2e8, olehU: '40001 Hendra Wijaya' }];
+  // v1.24: Prospek SME, Rencana SME (Optimalisasi / Pencairan Eksisting / Penurunan) & progress jatuh tempo (FIKTIF)
+  const PIPE_PG = ['Collect Data', 'OTS', 'Akad Kredit', 'Booking'];
+  pipe.forEach((r, i) => { if (r.pg === undefined) r.pg = PIPE_PG[i % 4]; });
+  const prospekDemo = [
+    { id: 'PS-DEMO-1', seg: 'SME', per: PERIODE, nm: 'PT Contoh Prospek Mandiri', bu: 'Distributor alat tulis', np: '20001', rm: 'Siti Rahmawati', sf: 'Baru', jk: 'KMK RC', fk: '', mk: 0, mm: 2e9, rc: 1e9, os: 0, nom: 0, net: 0, sp: 'KC Cikarang', kw: '', rb: '', w1: 'Kunjungan awal', w2: '', w3: '', w4: '', w5: '', pt: '', pk: '', pp: '', pg: 'Collect Data', oleh: '20001 Siti Rahmawati' }
+  ];
+  const rencanaDemo = [], jtpDemo = {};
+  const RC_JENIS = { opt: 'Optimalisasi', cair: 'Pencairan Eksisting', turun: 'Penurunan' };
   const PIPE_OPSI = { sifat: ['Baru', 'Tambahan'], jenis: ['BWU Prima', 'BWU Reguler', 'BWU Pandu', 'CCC', 'KUR', 'KPP', 'KUR PMI'], fasilitas: ['KI', 'KMK'], kewenangan: ['AH & SBX', 'AH', 'BM'], booking: ['W1', 'W2', 'W3', 'W4', 'W5'] };
   const opsiRm = (seg) => users.filter((x) => x.status === 'Aktif' && x.peran !== 'Admin' && (() => { const p = aturPeran(x.peran), df = peranDef(x.peran); return (df.s === seg && df.n) || (p.s === seg && p.n && !p.d); })()).map((x) => ({ npp: x.npp, nama: x.nama, peran: x.peran })).sort((a, b) => a.nama.localeCompare(b.nama));
   // v1.9: peran RM → Pipeline SME saja, PRM/ARM → Pipeline SBP saja (sama dengan server)
   const pipeSeg = (u) => { if (u.peran === 'Admin') return ''; const p = peranDef(u.peran); return p.n ? p.s : ''; };
   const pipeCak = (u) => { if (u.peran === 'Admin') return { semua: true, s: '', seg: '' }; const sc = cakupan(u), seg = pipeSeg(u); if (sc.bawah) return { npp: sc.bawah, seg }; if (sc.npp) return { npp: [sc.npp], seg }; return { semua: true, s: seg || sc.s || '', seg }; };
+  // v1.24: bagian khusus SME, cakupan rencana & debitur SME base data terbaru (sama dengan server)
+  const pipeBolehSme = (cak) => !(cak.seg && cak.seg !== 'SME') && !(cak.semua && cak.s && cak.s !== 'SME');
+  const bolehRencana = (cak, x, u) => pipeBolehSme(cak) && (String(x.oleh || '').slice(0, 5) === u.npp || cak.semua || cak.npp.includes(x.k) || (!!x.np && cak.npp.includes(x.np)));
+  const smeDebDemo = (u) => {
+    const cak = pipeCak(u); if (!pipeBolehSme(cak)) return { tgl: '', deb: [] };
+    const deb = ds().rows.filter((x) => x[10] === 'Aktif' && x[28] === 'SME' && x[6] !== 'KUR PMI').map((x) => { const k = kunciRm(x[27], x[16]); const us = users.find((y) => y.npp === k); return [String(x[0]), String(x[18] || ''), String(x[1]), k, (us && us.nama) || String(x[16] || k), String(x[6]), Number(x[8]) || 0, String(x[9] || '').slice(0, 10)]; })
+      .filter((x) => cak.semua || cak.npp.includes(x[3])).sort((a, b) => a[2].localeCompare(b[2]));
+    return { tgl: tglList()[0] || '', deb };
+  };
   const bolehPipe = (cak, r, u) => !(cak.seg && r.seg !== cak.seg) && ((String(r.oleh || '').slice(0, 5) === u.npp) || (cak.semua ? (!cak.s || r.seg === cak.s) : cak.npp.includes(r.np)));
   // ---------- v1.16: Performance per RM / PRM / ARM (sama dengan server Performa.gs; data FIKTIF) ----------
   const perfIsian = {};                                                     // 'periode|npp' → { pipe, turun, cair, opt, t, oleh }
@@ -371,7 +388,12 @@ window.DemoAPI = (() => {
       const r = { k, np, nama, bd: kolom.map((p) => (R[p][k] ? R[p][k].bd : null)), kini: x ? x.bd : 0, n: x ? x.n : 0, dasar: R[dasarP][k] ? R[dasarP][k].bd : 0,
         pipe: g('pipe'), turun: g('turun'), cair: g('cair'), opt: g('opt'), ubah: !!np && perfUbah(u, k), t: isi ? isi.t : '', oleh: isi ? String(isi.oleh || '') : '' };
       if (sg === 'SBP') { r.an = x ? x.an : 0; r.anOto = true; r.proy = r.dasar + r.pipe - r.an; }
-      else { r.an = g('an'); r.anOto = false; r.proy = r.dasar + r.pipe - r.an - r.turun + r.cair + r.opt; }   // v1.18: + Optimalisasi
+      else {
+        r.an = g('an'); r.anOto = false;
+        // v1.24: Optimalisasi / Pencairan Eksisting / Penurunan otomatis dari menu Pipeline SME bila daftarnya terisi
+        ['opt', 'cair', 'turun'].forEach((f) => { const L2 = rencanaDemo.filter((x) => x.jenis === f && x.per === per && x.k === k); if (L2.length) { r[f] = L2.reduce((t, x) => t + x.nom, 0); r[f + 'Oto'] = L2.length; } });
+        r.proy = r.dasar + r.pipe - r.an - r.turun + r.cair + r.opt;          // v1.18: + Optimalisasi
+      }
       r.sel = r.proy - r.dasar;
       seg[sg].rows.push(r);
     });
@@ -1080,10 +1102,16 @@ window.DemoAPI = (() => {
         if (cak.seg) Object.keys(opsi).forEach((k) => { if (k !== cak.seg) opsi[k] = []; });
         Object.keys(opsi).forEach((k) => opsi[k].forEach((x) => { npps[x.npp] = 1; }));   // v1.22: baki debet semua RM / PRM-ARM (yang belum ada pipeline juga)
         const bd = {}; ds().rows.forEach((x) => { if (!npps[x[27]] || x[10] !== 'Aktif') return; const t = bd[x[27]] || (bd[x[27]] = { bd: 0, n: 0 }); t.bd += x[8]; t.n++; });
-        return ok({ rows: L, bd, tgl: tglList()[0] || '', me: u.npp, segIzin: cak.seg || '', cakupan: cak.semua ? (cak.s || 'semua') : (cak.npp.length > 1 ? 'bawahan' : 'sendiri'), opsi: Object.assign({ rm: opsi, spoke: aksesD().unit }, PIPE_OPSI), periode: PERIODE });
+        const sme = pipeBolehSme(cak);                                  // v1.24
+        const prospek = sme ? prospekDemo.filter((r) => bolehPipe(cak, r, u)).map((r) => Object.assign({}, r)) : [];
+        const rencana = sme ? rencanaDemo.filter((x) => bolehRencana(cak, x, u)).map((x) => Object.assign({}, x)) : [];
+        const jtp = {}; if (sme) Object.keys(jtpDemo).forEach((k) => { if (cak.semua || cak.npp.includes(jtpDemo[k].k)) jtp[k] = jtpDemo[k]; });
+        return ok({ rows: L, bd, tgl: tglList()[0] || '', me: u.npp, segIzin: cak.seg || '', cakupan: cak.semua ? (cak.s || 'semua') : (cak.npp.length > 1 ? 'bawahan' : 'sendiri'), opsi: Object.assign({ rm: opsi, spoke: aksesD().unit, progress: PIPE_PG }, PIPE_OPSI), periode: PERIODE, prospek, rencana, jtp, v124: true });
       }
       case 'pipeline.simpan': {
         const seg = d.seg === 'SBP' ? 'SBP' : d.seg === 'SME' ? 'SME' : ''; if (!seg) return fail('Segmen pipeline tidak valid.', 'VALIDATION');
+        const prospek = d.jenis === 'prospek', DAF = prospek ? prospekDemo : pipe, label = prospek ? 'Prospek' : 'Pipeline';     // v1.24
+        if (prospek && seg !== 'SME') return fail('Prospek hanya untuk Pipeline SME.', 'VALIDATION');
         const cak = pipeCak(u); if (cak.seg && cak.seg !== seg) return fail('Peran Anda hanya untuk Pipeline ' + cak.seg + '.', 'FORBIDDEN');
         if (cak.semua && cak.s && cak.s !== seg) return fail('Peran Anda hanya untuk pipeline ' + cak.s + '.', 'FORBIDDEN');
         const tx = (v, n) => String(v === null || v === undefined ? '' : v).trim().slice(0, n || 120), num = (v) => { const n = typeof v === 'number' ? v : Number(String(v || 0).replace(/[^\d]/g, '')); return isFinite(n) && n >= 0 ? Math.round(n) : NaN; };
@@ -1104,18 +1132,69 @@ window.DemoAPI = (() => {
         const rm = opsiRm(seg).find((x) => x.npp === o.np); if (!rm) return fail((seg === 'SME' ? 'RM' : 'PRM/ARM') + ' tidak terdaftar sebagai pengguna aktif.', 'VALIDATION');
         if (!cak.semua && !cak.npp.includes(o.np)) return fail('Anda hanya dapat mengisi pipeline atas nama ' + (cak.npp.length > 1 ? 'Anda atau bawahan Anda.' : 'Anda sendiri.'), 'FORBIDDEN');
         o.rm = rm.nama;
-        const lama = d.id ? pipe.find((r) => r.id === d.id) : null;
-        if (d.id && !lama) return fail('Pipeline tidak ditemukan (mungkin sudah dihapus).');
-        if (lama && (!bolehPipe(cak, lama, u) || lama.seg !== seg)) return fail('Anda tidak dapat mengubah pipeline ini.', 'FORBIDDEN');
+        const lama = d.id ? DAF.find((r) => r.id === d.id) : null;
+        if (d.id && !lama) return fail(label + ' tidak ditemukan (mungkin sudah dihapus).');
+        if (lama && (!bolehPipe(cak, lama, u) || lama.seg !== seg)) return fail('Anda tidak dapat mengubah ' + label.toLowerCase() + ' ini.', 'FORBIDDEN');
+        o.pg = d.pg === undefined || d.pg === null ? (lama ? lama.pg || '' : '') : (PIPE_PG.includes(String(d.pg)) ? String(d.pg) : '');
         const oleh = u.npp + ' ' + u.nama;
         if (lama) Object.assign(lama, o, { diubah: Date.now(), olehU: oleh });
-        else pipe.push(Object.assign(o, { id: 'PL-' + iso(new Date()).slice(2).replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 6).toUpperCase(), dibuat: Date.now(), oleh, diubah: Date.now(), olehU: oleh }));
-        return ok({ id: lama ? lama.id : o.id }, lama ? 'Pipeline diperbarui.' : 'Pipeline ditambahkan.');
+        else DAF.push(Object.assign(o, { id: (prospek ? 'PS-' : 'PL-') + iso(new Date()).slice(2).replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 6).toUpperCase(), dibuat: Date.now(), oleh, diubah: Date.now(), olehU: oleh }));
+        return ok({ id: lama ? lama.id : o.id }, label + (lama ? ' diperbarui.' : ' ditambahkan.'));
       }
       case 'pipeline.hapus': {
-        const i = pipe.findIndex((r) => r.id === d.id); if (i < 0) return fail('Pipeline tidak ditemukan.');
-        if (!bolehPipe(pipeCak(u), pipe[i], u)) return fail('Anda tidak dapat menghapus pipeline ini.', 'FORBIDDEN');
-        pipe.splice(i, 1); return ok({ id: d.id }, 'Pipeline dihapus.');
+        const DAF = d.jenis === 'prospek' ? prospekDemo : pipe;           // v1.24
+        const i = DAF.findIndex((r) => r.id === d.id); if (i < 0) return fail('Pipeline tidak ditemukan.');
+        if (!bolehPipe(pipeCak(u), DAF[i], u)) return fail('Anda tidak dapat menghapus pipeline ini.', 'FORBIDDEN');
+        DAF.splice(i, 1); return ok({ id: d.id }, (d.jenis === 'prospek' ? 'Prospek' : 'Pipeline') + ' dihapus.');
+      }
+      // ----- v1.24: aksi massal, debitur SME, rencana SME & progress jatuh tempo (sama dengan server)
+      case 'pipeline.massal': {
+        const DAF = d.jenis === 'prospek' ? prospekDemo : pipe, label = d.jenis === 'prospek' ? 'prospek' : 'pipeline';
+        const ids = Array.isArray(d.ids) ? d.ids.map(String) : []; if (!ids.length) return fail('Pilih minimal 1 ' + label + '.', 'VALIDATION');
+        if (d.aksi === 'progress' && !PIPE_PG.includes(d.pg)) return fail('Pilih progress: ' + PIPE_PG.join(', ') + '.', 'VALIDATION');
+        const cak = pipeCak(u); let tolak = 0; const kena = [];
+        DAF.forEach((r) => { if (!ids.includes(r.id)) return; if (!bolehPipe(cak, r, u)) { tolak++; return; } kena.push(r); });
+        if (!kena.length) return fail(tolak ? 'Anda tidak dapat mengubah ' + label + ' yang dipilih.' : 'Tidak ditemukan.', tolak ? 'FORBIDDEN' : 'VALIDATION');
+        if (d.aksi === 'progress') kena.forEach((r) => { r.pg = d.pg; r.diubah = Date.now(); });
+        else kena.forEach((r) => DAF.splice(DAF.indexOf(r), 1));
+        return ok({ n: kena.length, tolak, ids: kena.map((r) => r.id), pg: d.aksi === 'progress' ? d.pg : '' }, (d.aksi === 'progress' ? 'Progress ' + kena.length + ' ' + label + ' → ' + d.pg + '.' : kena.length + ' ' + label + ' dihapus.') + (tolak ? ' ' + tolak + ' dilewati (bukan cakupan Anda).' : ''));
+      }
+      case 'pipeline.sme': return ok(smeDebDemo(u));
+      case 'pipeline.rencana': {
+        const cak = pipeCak(u); if (!pipeBolehSme(cak)) return fail('Rencana ini khusus Pipeline SME.', 'FORBIDDEN');
+        if (d.aksi === 'hapus') {
+          const i = rencanaDemo.findIndex((x) => x.id === d.id); if (i < 0) return fail('Data tidak ditemukan (mungkin sudah dihapus).');
+          if (!bolehRencana(cak, rencanaDemo[i], u)) return fail('Anda tidak dapat menghapus data ini.', 'FORBIDDEN');
+          const x = rencanaDemo.splice(i, 1)[0]; return ok({ id: d.id }, RC_JENIS[x.jenis] + ' dihapus.');
+        }
+        const lama = d.id ? rencanaDemo.find((x) => x.id === d.id) : null;
+        if (d.id && !lama) return fail('Data tidak ditemukan (mungkin sudah dihapus).');
+        if (lama && !bolehRencana(cak, lama, u)) return fail('Anda tidak dapat mengubah data ini.', 'FORBIDDEN');
+        const jenis = lama ? lama.jenis : RC_JENIS[d.jenis] ? d.jenis : ''; if (!jenis) return fail('Jenis rencana tidak valid.', 'VALIDATION');
+        const nom = Math.round(Number(d.nom) || 0); if (!(nom > 0)) return fail('Nominal wajib diisi (angka > 0).', 'VALIDATION');
+        const o = { jenis, per: /^\d{4}-\d{2}$/.test(String(d.per || '')) ? d.per : PERIODE, nom, ket: String(d.ket || '').trim().slice(0, 120), jp: '', rek: '', pr: '' };
+        if (jenis === 'cair') {
+          o.nm = String(d.nm || '').trim().slice(0, 100); if (!o.nm) return fail('Nama Debitur wajib diisi.', 'VALIDATION');
+          o.jp = String(d.jp || '').trim().slice(0, 60);
+          const rm = opsiRm('SME').find((x) => x.npp === d.np); if (!rm) return fail('Nama RM wajib dipilih.', 'VALIDATION');
+          if (!cak.semua && !cak.npp.includes(rm.npp)) return fail('Anda hanya dapat mengisi atas nama Anda sendiri.', 'FORBIDDEN');
+          Object.assign(o, { np: rm.npp, rm: rm.nama, k: rm.npp, rek: String(d.rek || '').slice(0, 30) });
+        } else {
+          const x = smeDebDemo(u).deb.find((r) => r[1] === String(d.rek || '') || (!r[1] && r[0] === d.rek));
+          if (!x) return fail('Rekening tidak ada di debitur SME base data terbaru (atau di luar cakupan Anda).', 'VALIDATION');
+          Object.assign(o, { rek: x[1] || x[0], nm: x[2], k: x[3], rm: x[4], pr: x[5], np: /^\d{5}$/.test(x[3]) ? x[3] : '' });
+        }
+        const oleh = u.npp + ' ' + u.nama;
+        if (lama) Object.assign(lama, o, { diubah: Date.now(), olehU: oleh });
+        else rencanaDemo.push(Object.assign(o, { id: 'RS-' + Math.random().toString(36).slice(2, 8).toUpperCase(), dibuat: Date.now(), oleh, diubah: Date.now(), olehU: oleh }));
+        return ok({ id: lama ? lama.id : o.id, jenis }, RC_JENIS[jenis] + (lama ? ' diperbarui.' : ' ditambahkan.'));
+      }
+      case 'pipeline.jt': {
+        const x = smeDebDemo(u).deb.find((r) => r[1] === String(d.rek || ''));
+        if (!x || !/^\d{4}-\d{2}$/.test(String(d.per || ''))) return fail('Debitur tidak ada di base data SME terbaru (atau di luar cakupan Anda).', 'FORBIDDEN');
+        const pg = String(d.pg || '').trim().slice(0, 200), k = d.per + '|' + d.rek;
+        if (pg) jtpDemo[k] = { pg, t: Date.now(), oleh: u.nama, k: x[3] }; else delete jtpDemo[k];
+        return ok({ per: d.per, rek: d.rek, pg, t: Date.now(), oleh: u.nama }, pg ? 'Progress jatuh tempo disimpan.' : 'Progress jatuh tempo dikosongkan.');
       }
       // ----- v1.14 Juklak (sama dengan server: PDF saja, maks 6 MB, nama sama → DUPLIKAT kecuali ganti)
       case 'juklak.list': return ok({ files: juklakDaftar(), folder: ['SME', 'SBP'], bolehUbah: u.peran === 'Admin', bolehUnggah: jkBolehUnggah(u), npp: u.npp, maks: JK_MAKS, bagByte: JK_BAG_BYTE });

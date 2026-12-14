@@ -1,10 +1,75 @@
-# Panduan Instalasi FinSight v1.23.0
+# Panduan Instalasi FinSight v1.24.0
 
 Monitoring Portofolio Kredit & Penagihan — Google Apps Script (backend REST API) + frontend PWA (GitHub Pages / Vercel) + Cloudflare Worker (wajib sejak v1.12) & Turnstile (opsional, disarankan)
 
 ---
 
-## ⬆️ Upgrade ke v1.23.0 (dari v1.22.0)
+## ⬆️ Upgrade ke v1.24.0 (dari v1.23.0)
+
+Data debitur, pipeline lama, akun, kata sandi, authenticator, token Fonnte, logo, URL `/exec`, **Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` tidak berubah.** Pengguna **tidak** perlu login ulang. Fitur lain di luar butir di bawah tidak diubah.
+
+| # | Bagian | Perubahan |
+|---|---|---|
+| 1 | **Unduh Excel & PDF / Cetak** (semua laporan) | Judul kolom **rata tengah** (horizontal & vertikal). Excel: huruf 10,5 tebal, latar merah muda, baris judul lebih tinggi. PDF / Cetak: huruf 7,2 pt. Isi tabel tidak berubah. |
+| 2 | **Pipeline SME & SBP — Progress & aksi massal** | Kolom baru **Progress** berwarna: **Collect Data** (biru), **OTS** (oranye), **Akad Kredit** (ungu), **Booking** (hijau). Centang beberapa baris (atau *pilih semua*), lalu klik salah satu tombol tahap untuk **update progress sekaligus**, atau **Hapus** sekaligus (dengan konfirmasi). Formulir pipeline juga punya pilihan Progress. Kolom **W1–W5 tetap catatan bebas** seperti biasa. RM / PRM-ARM hanya bisa mengubah pipeline dalam cakupannya; baris di luar cakupan dilewati. |
+| 3 | **Pipeline SME — daftar baru** (di bawah Daftar Pipeline, berurutan) | **Daftar Prospek** (kolom sama persis dengan Daftar Pipeline SME, juga bisa centang & update progress) → **Rencana Optimalisasi** (No, Nama Debitur, Rekening Pinjaman, Nama RM, Nominal) → **Pencairan Eksisting** (No, Nama Debitur, Jenis Pencairan, Nama RM, Nominal) → **Rencana Penurunan/Pelunasan** (No, Nama Debitur, Rekening Pinjaman, Nama RM, Nominal, Keterangan) → **Daftar Debitur Jatuh Tempo** (No, Nama Debitur, Jenis Kredit, Nominal = Baki Debet, Tanggal Jatuh Tempo, Nama RM, Progress). Filter periode / RM / pencarian berlaku untuk semua daftar; **bulan jatuh tempo = periode terpilih** (tanpa pilihan = bulan berjalan). Progress jatuh tempo diketik langsung di tabel (Enter / pindah kotak = tersimpan; titik hijau = tersimpan). |
+| 4 | **Tambah pipeline — pilihan inputan** (SME) | Di atas formulir ada pilihan **Pipeline · Prospek · Optimalisasi · Pencairan Eksisting · Rencana Penurunan/Pelunasan**; isiannya menyesuaikan. Optimalisasi & Penurunan: **Nama Debitur** dipilih dari semua debitur SME aktif base data terbaru → **Rekening Pinjaman** otomatis (lebih dari 1 rekening → dropdown), **Nama RM** otomatis pengelolanya. Pencairan Eksisting: nama & jenis pencairan bebas, Nama RM dipilih. Tiap daftar juga punya tombol **Tambah** sendiri. Pipeline SBP tetap formulir lama. |
+| 5 | **Performance SME — otomatis dari Pipeline** | Kolom **Optimalisasi**, **Pencairan Eksisting** dan **Penurunan** di Performance SME kini **otomatis = total daftar di menu Pipeline** untuk RM & periode yang sama (selnya bertanda ikon daftar dan tidak diketik; di jendela Isian tampil *Dari menu Pipeline SME • n debitur*). **Selama daftarnya kosong, isian manual lama tetap dipakai**, jadi angka yang sudah Anda isi tidak hilang. Pipeline & Angsuran tetap diisi manual. SBP tidak berubah. |
+
+**Struktur database baru** (dibuat otomatis saat pertama dipakai — tidak perlu membuat manual):
+
+| Sheet / kolom | Isi |
+|---|---|
+| **`Pipeline` + kolom `Progress`** (ujung kanan) | Ditambahkan otomatis saat pipeline pertama kali disimpan / di-update progresnya. Baris lama: Progress kosong. |
+| **`Prospek`** | Kolom sama dengan `Pipeline` (ID awalan `PS-`). |
+| **`Rencana_SME`** | `ID, Jenis (Optimalisasi / Pencairan Eksisting / Penurunan), Periode, Nama_Debitur, Rek_Pinjaman, Produk, NPP_RM, Nama_RM, Kunci_RM, Jenis_Pencairan, Nominal, Keterangan, Dibuat, Oleh, Diperbarui, Diubah_Oleh` (ID awalan `RS-`). |
+| **`Jatuh_Tempo_SME`** | `Periode, Rek_Pinjaman, Nama_Debitur, Kunci_RM, Progress, Diperbarui, Diubah_Oleh` — hanya progress yang diketik; daftar debiturnya selalu dari base data terbaru. |
+
+**A. Backend (Apps Script)** — berkas berubah: `Kode`, `Data`, `Performa`, `Pipeline`.
+
+1. Di PowerShell:
+   ```powershell
+   cd "C:\Users\User Account\Desktop\0 APP SCRIPT\1. REPOSITORI\4. FINSIGHT\ME\finsight-backend\gas"
+   clasp.cmd push
+   ```
+   (Atau manual: ganti **seluruh isi** `Kode`, `Data`, `Performa`, `Pipeline` → Simpan.)
+2. **Deploy → Kelola deployment → ✏️ Edit → Versi: Versi baru → Deploy.** URL `/exec` tetap sama.
+3. Tidak ada fungsi yang wajib dijalankan. (Opsional: `setupAppEnvironment` langsung membuat ketiga sheet baru + kolom Progress; tanpa itu sheet dibuat otomatis saat pertama dipakai.)
+
+**B. Frontend (Vercel / GitHub Pages)** — berkas berubah: `index.html`, `sw.js`, `css/style.css`, `js/app.js`, `js/pipeline.js`, `js/performa.js`, `js/laporan.js`, `js/xlsx.js`, `js/demo.js`, `PANDUAN-INSTALASI.md`.
+
+1. Di PowerShell:
+   ```powershell
+   cd "C:\Users\User Account\Desktop\0 APP SCRIPT\1. REPOSITORI\4. FINSIGHT\ME\finsight-frontend"
+   git add index.html sw.js css/style.css js/app.js js/pipeline.js js/performa.js js/laporan.js js/xlsx.js js/demo.js PANDUAN-INSTALASI.md
+   git commit -m "FinSight v1.24.0 - progress & aksi massal pipeline, prospek, rencana SME, jatuh tempo, header Excel/PDF rata tengah"
+   git push
+   ```
+2. Tunggu Vercel **Ready** → buka **https://finsightbbjba.vercel.app/sw.js** harus tertulis `finsight-v1.24.0` → buka aplikasi → **Ctrl+Shift+R** → footer **v1.24.0**.
+
+> **Urutan: backend dulu, baru frontend.** Frontend v1.24 dengan backend lama tetap berjalan seperti v1.23 (tanpa kolom Progress & daftar baru); frontend lama dengan backend baru juga aman (Progress pipeline yang sudah diisi tidak terhapus saat pipeline diubah dari frontend lama).
+
+**C. Cloudflare Worker** — **tidak berubah**.
+
+**D. Setelah upgrade — cek cepat**
+
+| # | Cek | Hasil yang benar |
+|---|---|---|
+| 1 | Pipeline SME → centang 2 baris → klik **OTS** | Kedua baris berpill oranye *OTS* |
+| 2 | **Tambah pipeline** (SME) | Ada 5 pilihan inputan di atas formulir |
+| 3 | Tambah **Optimalisasi** → ketik nama debitur SME | Rekening & Nama RM terisi otomatis |
+| 4 | Performance → SME → baris RM tersebut | Kolom Optimalisasi = total daftar (ikon daftar) |
+| 5 | Pipeline SME → paling bawah | *Daftar Debitur Jatuh Tempo — bulan ini* terisi dari base data terbaru |
+| 6 | Unduh Excel / PDF laporan mana pun | Judul kolom di tengah sel |
+
+> **Catatan v1.24**
+> - Unduh Excel Pipeline SME kini berisi lembar tambahan **Prospek SME, Optimalisasi, Pencairan Eksisting, Penurunan Pelunasan, Jatuh Tempo** (bila ada datanya).
+> - Daftar debitur pilihan & jatuh tempo mengikuti **cakupan**: RM = debiturnya sendiri, BBM / SCR / BM = bawahannya, Super Admin = semua SME. Pencocokan RM memakai aturan Performance (baris tanpa NPP dihitung ke RM yang namanya sama).
+> - Bila debitur pada Optimalisasi / Penurunan sudah tidak ada di base data terbaru, datanya tetap tersimpan & tetap dihitung; saat diubah, rekeningnya harus dipilih ulang dari base data terbaru.
+> - **Uji otomatis backend**: `node test/v124.test.js` → **50 lulus**; `v122` → **43**; `v121` → **43**; `v120` → **43**; `v119` → **29**; `v118` → **44**; `v117` → **69**; `v116` → **67**; `v115` → **37**; `v114` → **47**; `v113` → **48**; `tahap-a` → **146 lulus**.
+
+<details>
+<summary><b>Riwayat: upgrade v1.23.0 (dari v1.22.0) — grafik Dec 25 s.d. Dec 26, teks petunjuk isian & catatan rumus Performance dihilangkan</b></summary>
 
 **Hanya frontend.** Backend Apps Script, database, Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` **tidak berubah** — tidak perlu `clasp push` maupun deploy versi baru. Pengguna **tidak** perlu login ulang. Fitur lain di luar butir di bawah tidak diubah.
 
@@ -42,6 +107,8 @@ Monitoring Portofolio Kredit & Penagihan — Google Apps Script (backend REST AP
 | 3 | Grafik Pergerakan Total Baki Debet (SME & SBP) | Sumbu **Dec 25 … Dec 26**; titik Dec 25 terisi setelah data Desember 2025 ada |
 
 > **Catatan v1.23** — Saat tahun berganti (data Januari 2027 masuk), grafik otomatis menjadi **Dec 26 … Dec 27** dengan judul tahun 2027.
+
+</details>
 
 <details>
 <summary><b>Riwayat: upgrade v1.22.0 (dari v1.21.0) — kolom Dec 25, rincian ▲ / ▼ cepat, pipeline semua RM / PRM, header Performance rata tengah</b></summary>

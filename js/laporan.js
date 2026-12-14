@@ -96,7 +96,7 @@ table{border-collapse:collapse}
 .ring .kl{font-size:6.3pt;color:#9D174D;text-transform:uppercase;letter-spacing:.5px;font-weight:bold}.ring .kv{font-size:11pt;font-weight:bold;margin-top:2px;color:#0F172A}
 .data{width:100%;table-layout:auto}
 .data thead{display:table-header-group}.data tr{page-break-inside:avoid}
-.data th{background:#FDF2F8;color:#831843;font-size:6.6pt;text-transform:uppercase;letter-spacing:.4px;font-weight:bold;padding:6px 5px;border-bottom:1.6px solid #DB2777;text-align:left;vertical-align:bottom}
+.data th{background:#FCE7F3;color:#831843;font-size:7.2pt;text-transform:uppercase;letter-spacing:.45px;font-weight:bold;padding:7px 5px;border-bottom:1.6px solid #DB2777;text-align:center !important;vertical-align:middle;line-height:1.25}
 .data td{padding:5px 5px;border-bottom:1px solid #EEEDF5;font-size:7.6pt;vertical-align:middle}
 .data tbody tr:nth-child(even) td{background:#FBFAFE}
 .data .a-r{text-align:right;white-space:nowrap}.data .a-c{text-align:center}.data .rek{white-space:nowrap;color:#475569}
@@ -108,7 +108,7 @@ table{border-collapse:collapse}
 .tagih .garis{background:#E11D48;border-right-color:#DB2777}.tagih .kop .lbl{color:#E11D48}.tagih .ring td{background:#FFF1F2;border-color:#FECDD3}.tagih .ring .kl{color:#9F1239}
 .tagih .data th{background:#FFF1F2;color:#881337;border-bottom-color:#E11D48}.tagih .ring td:nth-child(2) .kv{color:#BE123C}
 .bag{margin:14px 0 6px;font-size:9.5pt;font-weight:bold;color:#831843;border-left:3px solid #DB2777;padding-left:7px;page-break-after:avoid}
-.rapat .data th{font-size:6pt;letter-spacing:.2px;padding:5px 3px}.rapat .data td{font-size:6.9pt;padding:4px 3px}.rapat .data .l2{font-size:5.9pt}.rapat .chip{font-size:6pt;padding:1px 4px}.rapat .data tfoot td{padding:5px 3px}
+.rapat .data th{font-size:6.5pt;letter-spacing:.2px;padding:6px 3px}.rapat .data td{font-size:6.9pt;padding:4px 3px}.rapat .data .l2{font-size:5.9pt}.rapat .chip{font-size:6pt;padding:1px 4px}.rapat .data tfoot td{padding:5px 3px}
 .ft{margin-top:10px;font-size:6.6pt;color:#94A3B8;border-top:1px solid #EEEDF5;padding-top:5px}
 .ft b{color:#64748B}`;
 

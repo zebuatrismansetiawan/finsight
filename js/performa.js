@@ -279,6 +279,8 @@ Pages.performance = {
     const baris = (r) => {
       const isi = (f) => {
         if (sbp && f === 'an') return `<td class="num">${U.rpS(r.an)}</td>`;                       // v1.22: tanpa tulisan "otomatis"
+        // v1.24: Optimalisasi / Pencairan Eksisting / Penurunan dari menu Pipeline SME → tidak diketik di sini
+        if (r[f + 'Oto']) return `<td class="num"><span class="pv-oto" title="Dari menu Pipeline SME — ${U.num(r[f + 'Oto'])} debitur">${ic('list', 12)}${U.rpS(r[f])}</span></td>`;
         return r.ubah ? `<td class="num"><button type="button" class="pv-isi" data-act="isi" data-k="${esc(r.k)}" title="Isi / ubah">${U.rpS(r[f])}</button></td>` : `<td class="num">${U.rpS(r[f])}</td>`;
       };
       return `<tr${r._sync ? ' class="pv-sync" title="Menyimpan…"' : ''}>
@@ -411,7 +413,9 @@ Pages.performance = {
     if (!r || !r.ubah) return;
     const F = sbp ? [['pipe', 'Pipeline', 'kanban']] : [['pipe', 'Pipeline', 'kanban'], ['an', 'Angsuran', 'calclock'], ['turun', 'Penurunan', 'downtrend'], ['cair', 'Pencairan Eksisting', 'arrowup'], ['opt', 'Optimalisasi', 'sliders']];
     const dasarL = D.dasar.kini ? 'Baki Debet terkini' : 'Baki Debet ' + perfTgl(D.dasar.t || '') ;
-    const fld = ([f, l, i]) => `<label class="fld pf-in"><span>${ic(i, 14)} ${l}</span><div class="pf-rp"><i>Rp</i><input type="text" inputmode="numeric" autocomplete="off" data-f="${f}" value="${U.num(r[f] || 0)}" aria-label="${l}"></div><small class="muted pv-hint" data-h="${f}">${U.rpS(r[f] || 0)}</small></label>`;
+    const fld = ([f, l, i]) => (r[f + 'Oto']                                 // v1.24: dari menu Pipeline SME (baca saja)
+      ? `<div class="fld pf-in"><span>${ic(i, 14)} ${l}</span><div class="pv-ro tnum">${U.rp(r[f] || 0)}</div><small class="muted">Dari menu Pipeline SME • ${U.num(r[f + 'Oto'])} debitur</small></div>`
+      : `<label class="fld pf-in"><span>${ic(i, 14)} ${l}</span><div class="pf-rp"><i>Rp</i><input type="text" inputmode="numeric" autocomplete="off" data-f="${f}" value="${U.num(r[f] || 0)}" aria-label="${l}"></div><small class="muted pv-hint" data-h="${f}">${U.rpS(r[f] || 0)}</small></label>`);
     const m = U.modal({
       title: 'Isian Performance ' + perfLbl(D.per), size: 'md', cls: 'pv-modal',
       body: `<div class="pv-m-o"><span class="avatar" style="--c:${sbp ? '#7C3AED' : '#DB2777'}">${esc(U.inisial(r.nama))}</span><div><b>${esc(r.nama)}</b><small class="muted">${r.np ? 'NPP ' + esc(r.np) + ' • ' : ''}${sbp ? 'PRM / ARM · SBP' : 'RM · SME'}</small></div></div>
@@ -423,7 +427,9 @@ Pages.performance = {
     const q = (s) => m.el.querySelector(s), inp = [...m.el.querySelectorAll('input[data-f]')];
     const nilai = () => { const o = {}; inp.forEach((el) => { o[el.dataset.f] = this.baca(el.value); }); return o; };
     const hasil = () => {
-      const v = nilai(), pipe = v.pipe || 0, an = sbp ? r.an : v.an || 0;
+      const v = Object.assign({}, nilai());
+      ['opt', 'cair', 'turun'].forEach((f) => { if (r[f + 'Oto']) v[f] = Number(r[f]) || 0; });   // v1.24: angka dari menu Pipeline
+      const pipe = v.pipe || 0, an = sbp ? r.an : v.an || 0;
       const proy = r.dasar + pipe - an + (sbp ? 0 : -(v.turun || 0) + (v.cair || 0) + (v.opt || 0));   // v1.18: + Optimalisasi
       const s = proy - r.dasar;
       q('#pvHasil').innerHTML = `<div><span>Proyeksi BD</span><b class="tnum pf-proy">${U.rpS(proy)}</b><small class="muted tnum">${U.rp(proy)}</small></div>
@@ -459,7 +465,7 @@ Pages.performance = {
     q('[data-x=batal]').onclick = () => m.close();
     q('[data-x=simpan]').onclick = () => {
       const v = nilai();
-      const sama = F.every(([f]) => (Number(r[f]) || 0) === (v[f] || 0));
+      const sama = F.filter(([f]) => !r[f + 'Oto']).every(([f]) => (Number(r[f]) || 0) === (v[f] || 0));   // v1.24: kolom otomatis tidak dibandingkan
       m.close();
       if (sama) return;
       this.simpanCepat(r.k, PERF.seg, D.per, v, r.nama);                 // v1.20: tanpa menunggu server
