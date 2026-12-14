@@ -10,11 +10,14 @@
      progress / hapus sekaligus (Pipeline SME & SBP, Prospek). Khusus SME: Daftar Prospek, Rencana Optimalisasi,
      Pencairan Eksisting, Rencana Penurunan/Pelunasan (otomatis mengisi Performance SME) & Daftar Debitur Jatuh
      Tempo (base data terbaru). Tombol Tambah memilih jenis inputan.
+   - v1.25 (gas-scale-turbo): tombol Tambah di tiap daftar (tombol "Tambah pipeline" di kepala halaman dihapus),
+     formulir langsung terbuka (data disegarkan di latar), simpan / hapus / progress optimistis — daftar berubah
+     seketika, server menyimpan di latar (1 panggilan, tanpa memuat ulang daftar). Progress hanya di formulir Ubah.
    ========================================================================== */
 'use strict';
 
 const PIPE = {
-  data: null, muat: false, t: 0,
+  data: null, muat: false, t: 0, ep: 0,                     // v1.25: ep = penanda tulis (daftar yang dimuat selama tulis dianggap basi)
   KOL_SME: [['nm', 'Nama Debitur'], ['bu', 'Bidang Usaha'], ['rm', 'Nama RM'], ['sf', 'Sifat Kredit'], ['pg', 'Progress'], ['jk', 'Jenis Kredit'], ['mk', 'Maks Kredit Saat Ini'], ['mm', 'Maks. Menjadi'], ['rc', 'Rencana Pencairan'], ['sp', 'Spoke'],
     ['w1', 'Progress W1'], ['w2', 'Progress W2'], ['w3', 'Progress W3'], ['w4', 'Progress W4'], ['w5', 'Progress W5'], ['pt', 'PHR Tabungan'], ['pk', 'PHR Kartu Kredit'], ['pp', 'PHR Payroll']],
   KOL_SBP: [['nm', 'Nama Debitur'], ['bu', 'Bidang Usaha'], ['rm', 'Nama PRM/ARM'], ['sf', 'Sifat Kredit'], ['pg', 'Progress'], ['os', 'Outstanding Saat Ini'], ['jk', 'Jenis Kredit'], ['fk', 'Fasilitas Kredit'], ['nom', 'Nominal Pengajuan'], ['net', 'Net Baki Debet'],
@@ -99,8 +102,8 @@ Pages.pipeline = {
   render() {
     const { esc, ic } = U;
     const seg = this.seg(), f = this.f(), D = PIPE.data;
-    const actions = `${D ? `<button class="btn btn-secondary" data-act="xlsx">${ic('xls', 17, 'pos')} Unduh Excel</button>` : ''}
-      <button class="btn btn-primary pipe-add" data-act="tambah" ${D ? '' : 'disabled'}>${ic('plus', 17)} Tambah pipeline</button>`;
+    // v1.25: tombol "Tambah pipeline" di kepala halaman dihapus — setiap daftar punya tombol Tambah sendiri
+    const actions = `${D ? `<button class="btn btn-secondary" data-act="xlsx">${ic('xls', 17, 'pos')} Unduh Excel</button>` : ''}`;
     let h = UI.head({ crumb: ['Portofolio Kredit', 'Pipeline', seg], title: 'Pipeline ' + seg,
       sub: seg === 'SME' ? 'Rencana kredit segmen SME yang dikelola <b>RM</b> — progress mingguan W1–W5 & potensi PHR (Tabungan, Kartu Kredit, Payroll).' : 'Rencana kredit segmen SBP yang dikelola <b>PRM / ARM</b> — nominal pengajuan, net baki debet & rencana booking W1–W5.', actions });
     const izin = App.segPipeline();
@@ -155,13 +158,14 @@ Pages.pipeline = {
     const rp = (v) => `<td class="num tnum b">${U.rpJ(v)}</td>`;
     const tx = (v, cls) => `<td class="${cls || ''}">${v ? esc(v) : '<span class="muted">—</span>'}</td>`;
     const rmC = (x) => `<td><div class="pipe-nm"><b>${esc(x.rm || x.np || '—')}</b><small class="muted tnum">${x.np ? 'NPP ' + esc(x.np) + ' • ' : ''}${esc(U.periodeLabel(x.per))}</small></div></td>`;
-    const aksi = (x) => `<td class="c"><div class="acts"><button class="btn-icon sm" data-act="rcEdit" data-id="${esc(x.id)}" title="Ubah">${ic('edit', 15)}</button><button class="btn-icon sm" data-act="rcHapus" data-id="${esc(x.id)}" title="Hapus">${ic('trash', 15)}</button></div></td>`;
+    const aksi = (x) => x._sync ? '<td class="c"><span class="pipe-syn" title="Menyimpan…"><span class="spin"></span></span></td>'
+      : `<td class="c"><div class="acts"><button class="btn-icon sm" data-act="rcEdit" data-id="${esc(x.id)}" title="Ubah">${ic('edit', 15)}</button><button class="btn-icon sm" data-act="rcHapus" data-id="${esc(x.id)}" title="Hapus">${ic('trash', 15)}</button></div></td>`;
     const kartu = (j, judul, icon, warna, head, baris, nKol) => {
       const L = this.rcRows(j), tot = L.reduce((t, x) => t + (Number(x.nom) || 0), 0);
       return `<section class="card tbl-card pipe-rc" id="pipeRc-${j}" style="--c:${warna}"><div class="card-h pad"><div><h3><span class="pipe-rc-ic">${ic(icon, 16)}</span> ${esc(judul)}</h3><p>${U.num(L.length)} debitur • total <b class="tx tnum">${U.rpJ(tot)}</b></p></div>
         <button class="btn btn-sm btn-secondary" data-act="tambahJ" data-j="${j}">${ic('plus', 14)} Tambah</button></div>
         ${L.length ? `<div class="tbl-wrap"><table class="tbl tbl-pipe pipe-rc-t"><thead><tr><th class="c">No</th>${head}<th class="c">Aksi</th></tr></thead><tbody>
-          ${L.map((x, i) => `<tr><td class="c muted">${i + 1}</td>${baris(x)}${aksi(x)}</tr>`).join('')}
+          ${L.map((x, i) => `<tr class="${x._sync ? 'pipe-sync' : ''}"><td class="c muted">${i + 1}</td>${baris(x)}${aksi(x)}</tr>`).join('')}
           <tr class="tot"><td></td><td><b>Total</b></td>${'<td></td>'.repeat(nKol - 2)}<td class="num tnum"><b>${U.rpJ(tot)}</b></td>${'<td></td>'.repeat(head.split('</th>').length - nKol)}</tr></tbody></table></div>`
         : `<p class="muted pipe-rc-0">Belum ada data${this.f().per || this.f().np || this.f().q ? ' sesuai filter' : ''}. Klik <b>Tambah</b> untuk mengisi.</p>`}</section>`;
     };
@@ -215,25 +219,26 @@ Pages.pipeline = {
     jenis = jenis || 'pipeline';
     const pros = jenis === 'prospek', lbl = pros ? 'prospek' : 'pipeline', v124 = !!(PIPE.data && PIPE.data.v124);
     const judul = `<h3>${ic(pros ? 'target' : 'list', 18, 'pink')} ${pros ? 'Daftar Prospek' : 'Daftar Pipeline'} ${esc(seg)}</h3>`;
+    const tbTambah = `<button class="btn btn-sm btn-secondary" data-act="tambahJ" data-j="${jenis}">${ic('plus', 14)} Tambah</button>`;   // v1.25: + Daftar Pipeline
     if (!L.length) {
-      if (!pros) return App.kosong('kanban', 'Belum ada pipeline', 'Klik <b>Tambah pipeline</b> untuk mencatat rencana kredit ' + seg + '.');
-      return `<div class="card-h pad"><div>${judul}<p>0 prospek</p></div><button class="btn btn-sm btn-secondary" data-act="tambahJ" data-j="prospek">${ic('plus', 14)} Tambah</button></div><p class="muted pipe-rc-0">Belum ada prospek${this.f().per || this.f().np || this.f().q ? ' sesuai filter' : ''}. Klik <b>Tambah</b> untuk mencatat calon debitur.</p>`;
+      return `<div class="card-h pad"><div>${judul}<p>0 ${lbl}</p></div>${tbTambah}</div><p class="muted pipe-rc-0">Belum ada ${lbl}${this.f().per || this.f().np || this.f().q ? ' sesuai filter' : ''}. Klik <b>Tambah</b> untuk ${pros ? 'mencatat calon debitur' : 'mencatat rencana kredit ' + esc(seg)}.</p>`;
     }
     // v1.24: centang banyak → update progress / hapus sekaligus
     const P = PIPE.pilih[jenis], ada = new Set(L.map((r) => r.id));
     [...P].forEach((id) => { if (!ada.has(id)) P.delete(id); });
     const semua = L.length > 0 && L.every((r) => P.has(r.id));
-    const cb = (r) => v124 ? `<td class="c pipe-cb"><input type="checkbox" data-act="pilih" data-j="${jenis}" data-id="${esc(r.id)}" ${P.has(r.id) ? 'checked' : ''} aria-label="Pilih ${esc(r.nm)}"></td>` : '';
+    const cb = (r) => v124 ? `<td class="c pipe-cb"><input type="checkbox" data-act="pilih" data-j="${jenis}" data-id="${esc(r.id)}" ${P.has(r.id) ? 'checked' : ''} ${r._sync ? 'disabled' : ''} aria-label="Pilih ${esc(r.nm)}"></td>` : '';
     const cbH = v124 ? `<th class="c pipe-cb"><input type="checkbox" data-act="pilihSemua" data-j="${jenis}" ${semua ? 'checked' : ''} aria-label="Pilih semua ${lbl}"></th>` : '';
     const pgC = (r) => v124 ? `<td class="c">${this.pgPill(r.pg)}</td>` : '';
     const pgH = v124 ? '<th class="c">Progress</th>' : '';
     const rp = (v) => `<td class="num tnum">${v ? U.rpJ(v) : '<span class="muted">—</span>'}</td>`;
     const tx = (v, cls) => `<td class="${cls || ''}">${v ? esc(v) : '<span class="muted">—</span>'}</td>`;
     const sifat = (v) => `<td class="c"><span class="pill ${v === 'Baru' ? 'pill-pos' : 'pill-info'}">${esc(v)}</span></td>`;
-    const aksi = (r) => `<td class="c"><div class="acts"><button class="btn-icon sm" data-act="edit" data-j="${jenis}" data-id="${esc(r.id)}" title="Ubah">${ic('edit', 15)}</button><button class="btn-icon sm" data-act="hapus" data-j="${jenis}" data-id="${esc(r.id)}" title="Hapus">${ic('trash', 15)}</button></div></td>`;
+    const aksi = (r) => r._sync ? '<td class="c"><span class="pipe-syn" title="Menyimpan…"><span class="spin"></span></span></td>'   // v1.25: sedang disimpan di latar
+      : `<td class="c"><div class="acts"><button class="btn-icon sm" data-act="edit" data-j="${jenis}" data-id="${esc(r.id)}" title="Ubah">${ic('edit', 15)}</button><button class="btn-icon sm" data-act="hapus" data-j="${jenis}" data-id="${esc(r.id)}" title="Hapus">${ic('trash', 15)}</button></div></td>`;
     const namaDeb = (r) => `<td class="stick"><div class="pipe-nm"><b>${esc(r.nm)}</b><small class="muted">${esc(r.bu || '—')}</small></div></td>`;
     const rmC = (r) => `<td><div class="pipe-nm"><b>${esc(r.rm || r.np)}</b><small class="muted tnum">NPP ${esc(r.np)} • ${esc(U.periodeLabel(r.per))}</small></div></td>`;
-    const tr = (r, isi) => `<tr class="${P.has(r.id) ? 'row-sel' : ''}">${isi}</tr>`;
+    const tr = (r, isi) => `<tr class="${P.has(r.id) ? 'row-sel' : ''}${r._sync ? ' pipe-sync' : ''}">${isi}</tr>`;
     let head, body;
     if (seg === 'SME') {
       head = `${cbH}<th class="c">No</th><th class="stick-h">Nama Debitur / Bidang Usaha</th><th>Nama RM</th><th class="c">Sifat</th>${pgH}<th>Jenis Kredit</th><th class="num">Maks Kredit Saat Ini</th><th class="num">Maks. Menjadi</th><th class="num">Rencana Pencairan</th><th>Spoke</th>${[1, 2, 3, 4, 5].map((w) => `<th class="pipe-w">W${w}</th>`).join('')}<th>PHR Tabungan</th><th>PHR Kartu Kredit</th><th>PHR Payroll</th><th class="c">Aksi</th>`;
@@ -255,7 +260,7 @@ Pages.pipeline = {
         <span class="sp"></span>
         ${n ? `<button type="button" class="btn-link sm" data-act="pilihBatal" data-j="${jenis}">Batal pilih</button>` : ''}
         <button type="button" class="btn btn-sm btn-danger-soft" data-act="massHapus" data-j="${jenis}" ${n ? '' : 'disabled'}>${ic('trash', 14)} Hapus${n ? ' (' + U.num(n) + ')' : ''}</button></div>` : '';
-    return `<div class="card-h pad"><div>${judul}<p>${U.num(L.length)} ${lbl} • nominal dalam Juta (Jt) / Miliar (M)</p></div>${pros ? `<button class="btn btn-sm btn-secondary" data-act="tambahJ" data-j="prospek">${ic('plus', 14)} Tambah</button>` : ''}</div>
+    return `<div class="card-h pad"><div>${judul}<p>${U.num(L.length)} ${lbl} • nominal dalam Juta (Jt) / Miliar (M)</p></div>${tbTambah}</div>
       ${bulk}<div class="tbl-wrap"><table class="tbl tbl-pipe"><thead><tr>${head}</tr></thead><tbody>${body}${foot}</tbody></table></div>`;
   },
   async mount(root) {
@@ -274,17 +279,29 @@ Pages.pipeline = {
     if ((lama ? lama.pg : '') === v) return;
     const s = el.parentNode.querySelector('.pipe-jtp-s');
     if (s) { s.className = 'pipe-jtp-s jalan'; }
+    PIPE.ep++;
     const r = await Api.call('pipeline.jt', { per: el.dataset.per, rek: el.dataset.rek, pg: v });
+    PIPE.ep++;
     if (!r.success) { if (s) s.className = 'pipe-jtp-s gagal'; el.value = lama ? lama.pg : ''; return U.toast(r.message, 'err', 6000); }
     D.jtp = D.jtp || {};
     if (v) D.jtp[k] = { pg: v, t: r.data.t, oleh: r.data.oleh }; else delete D.jtp[k];
     if (s) { s.className = 'pipe-jtp-s ok'; setTimeout(() => { if (s.isConnected) s.className = 'pipe-jtp-s'; }, 1800); }
   },
-  async muatData() {
+  async muatData(ulang) {
     PIPE.muat = true;
+    const ep = PIPE.ep;
     const r = await Api.call('pipeline.list', {});
     PIPE.muat = false; PIPE.t = Date.now();
-    if (r.success) { PIPE.data = r.data; PIPE.galat = ''; } else PIPE.galat = r.message;
+    // v1.25: ada simpan / hapus selama daftar dimuat → hasilnya bisa basi; ulang sekali di latar (cache server sudah berganti versi)
+    if (r.success && ep !== PIPE.ep && PIPE.data && !ulang) return this.muatData(true);
+    if (r.success) {
+      const lama = PIPE.data;                                               // v1.25: baris yang masih disimpan di latar tetap tampil
+      if (lama) ['rows', 'prospek', 'rencana'].forEach((k) => {
+        const L = r.data[k]; if (!Array.isArray(L)) return;
+        (lama[k] || []).filter((x) => x._sync).forEach((x) => { const i = L.findIndex((y) => y.id === x.id); if (i > -1) L[i] = x; else L.push(x); });
+      });
+      PIPE.data = r.data; PIPE.galat = '';
+    } else PIPE.galat = r.message;
     if (r.success && r.data.v124 && !PIPE.debMuat && this.seg() === 'SME' && (!PIPE.deb || PIPE.deb.tgl !== r.data.tgl)) this.muatDeb(true);   // v1.24: base data berganti → muat ulang
     if (App.halaman === 'pipeline') App.render({ tetap: true });
   },
@@ -311,7 +328,8 @@ Pages.pipeline = {
     if (seg === 'SBP') jenis = 'pipeline';
     const opsiRm = this.rmAktif(seg);
     if (!opsiRm.length) return U.toast(seg === 'SME' ? 'Belum ada pengguna peran RM yang dapat dipilih.' : 'Belum ada pengguna peran PRM / ARM yang dapat dipilih.', 'warn', 6000);
-    const baru = !r, pilihJenis = baru && seg === 'SME' && !!D.v124;
+    const baru = !r || !r.id, pilihJenis = baru && seg === 'SME' && !!D.v124;          // v1.25: draf (gagal simpan) = Tambah
+    const r0 = r, j0 = jenis;
     const m = U.modal({
       title: (baru ? 'Tambah' : 'Ubah') + ' Pipeline ' + seg, size: 'lg', cls: 'pipe-modal',
       body: `${pilihJenis ? '<div class="pipe-jenis" id="pjSel" role="tablist" aria-label="Jenis inputan"></div>' : ''}<div id="pjIsi"></div>`,
@@ -325,8 +343,9 @@ Pages.pipeline = {
       $m('.modal-hd h3').textContent = (baru ? 'Tambah ' : 'Ubah ') + JUDUL[j];
       if (pilihJenis) $m('#pjSel').innerHTML = PIPE.JENIS.map(([k, l, i]) => `<button type="button" role="tab" class="pipe-jn${k === j ? ' on' : ''}" data-pj="${k}" aria-selected="${k === j}">${ic(i, 15)}<span>${esc(l)}</span></button>`).join('');
       const b = $m('[data-x="1"]'); b.disabled = false;
-      if (j === 'pipeline' || j === 'prospek') this.isiPipeline(m, r, seg, j);
-      else this.isiRencana(m, r, j);
+      const rr = j === j0 ? r0 : null;                                      // isian awal hanya untuk jenis asalnya
+      if (j === 'pipeline' || j === 'prospek') this.isiPipeline(m, rr, seg, j);
+      else this.isiRencana(m, rr, j);
     };
     if (pilihJenis) $m('#pjSel').onclick = (e) => { const b = e.target.closest('[data-pj]'); if (b && b.dataset.pj !== jenis) gambar(b.dataset.pj); };
     gambar(jenis);
@@ -334,7 +353,7 @@ Pages.pipeline = {
   /** Isi formulir Pipeline / Prospek di dalam modal m (v1.24: dipisah dari form agar jenis inputan bisa diganti). */
   isiPipeline(m, r, seg, jenis) {
     const { esc, ic } = U;
-    const D = PIPE.data, baru = !r, pros = jenis === 'prospek';
+    const D = PIPE.data, baru = !r || !r.id, pros = jenis === 'prospek';
     const opsiRm = this.rmAktif(seg);
     r = r || { seg, nm: '', bu: '', np: opsiRm.length === 1 ? opsiRm[0].npp : (opsiRm.find((u) => u.npp === S.me.npp) || {}).npp || '', sf: 'Baru', jk: '', fk: '', mk: 0, mm: 0, rc: 0, os: 0, nom: 0, net: 0, sp: '', kw: '', rb: '', per: D.periode,
       w1: '', w2: '', w3: '', w4: '', w5: '', pt: '', pk: '', pp: '', pg: '' };
@@ -349,7 +368,7 @@ Pages.pipeline = {
         <label class="fld"><span>${seg === 'SME' ? 'Nama RM' : 'Nama PRM / ARM'} <b class="neg">*</b></span>${pilih('pNp', rmL, r.np, opsiRm.length > 1 ? '— Pilih —' : '')}${opsiRm.length === 1 ? '<small class="muted">Sesuai akun Anda.</small>' : ''}</label>
         <label class="fld"><span>Sifat Kredit <b class="neg">*</b></span>${pilih('pSf', ['Baru', 'Tambahan'], r.sf)}</label>
         <label class="fld"><span>Periode ${pros ? 'prospek' : 'pipeline'}</span><input id="pPer" type="month" value="${esc(r.per || D.periode)}"></label>
-        ${D.v124 ? `<label class="fld"><span>Progress</span>${pilih('pPg', Object.keys(PIPE.PG), r.pg || '', '— Belum ada —')}</label>` : ''}</div>`;
+        ${D.v124 && !baru ? `<label class="fld"><span>Progress</span>${pilih('pPg', Object.keys(PIPE.PG), r.pg || '', '— Belum ada —')}</label>` : ''}</div>`;   // v1.25: Progress hanya saat Ubah
     const sme = `<div class="form-g g3">
         <label class="fld"><span>Jenis Kredit</span><input id="pJk" maxlength="60" value="${esc(r.jk)}" placeholder="mis. KMK RC"></label>
         <label class="fld"><span>Maks Kredit Saat Ini</span>${uang('pMk', r.mk)}</label>
@@ -395,14 +414,56 @@ Pages.pipeline = {
       else Object.assign(d, { jk: v('#pJk'), fk: v('#pFk'), kw: v('#pKw'), os: this.angka(v('#pOs')), nom: this.angka(v('#pNom')), rb: v('#pRb') });
       if (!d.nm.trim()) return U.toast('Nama Debitur wajib diisi.', 'warn');
       if (!d.np) return U.toast('Pilih ' + (seg === 'SME' ? 'RM' : 'PRM / ARM') + '.', 'warn');
-      b.disabled = true; b.innerHTML = '<span class="spin"></span> Menyimpan…';
-      const res = await Api.call('pipeline.simpan', d);
-      b.disabled = false; b.innerHTML = tSimpan;
-      if (!res.success) return U.toast(res.message, 'err', 6000);
-      m.close(); U.toast(res.message, 'ok');
-      await this.muatData();
+      // v1.25: isian wajib dicek di browser dulu (sama dengan server) agar jendela tidak tertutup lalu terbuka lagi
+      if (!d.sf) return U.toast('Sifat Kredit wajib dipilih (Baru / Tambahan).', 'warn');
+      if (seg === 'SBP') {
+        const w = [[!d.jk, 'Jenis Kredit wajib dipilih.'], [!d.fk, 'Fasilitas Kredit wajib dipilih (KI / KMK).'], [!(d.nom > 0), 'Nominal Pengajuan wajib diisi.'], [!d.kw, 'Kewenangan wajib dipilih.'], [!d.rb, 'Rencana Booking wajib dipilih (W1–W5).']].find((x) => x[0]);
+        if (w) return U.toast(w[1], 'warn');
+      }
+      // v1.25 (gas-scale-turbo): formulir tertutup seketika, baris tampil / berubah langsung; server menyimpan di latar
+      const rmNm = (opsiRm.find((u) => u.npp === d.np) || {}).nama || (r && r.np === d.np ? r.rm : '') || d.np;
+      const lokal = Object.assign({ w1: '', w2: '', w3: '', w4: '', w5: '', pt: '', pk: '', pp: '', fk: '', kw: '', rb: '', sp: '', jk: '', pg: '' }, baru ? {} : r, d,
+        { id: baru ? 'tmp-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) : r.id, seg, rm: rmNm, per: d.per || D.periode, pg: d.pg !== undefined ? d.pg : (baru ? '' : r.pg || '') });
+      delete lokal.jenis;
+      if (seg === 'SBP') { const tam = d.sf === 'Tambahan'; lokal.os = tam ? d.os : 0; lokal.net = tam ? d.nom - lokal.os : d.nom; lokal.mk = 0; lokal.mm = 0; lokal.rc = 0; }
+      else { lokal.nom = 0; lokal.os = 0; lokal.net = 0; }
+      m.close();
+      this.tulisOptimis(pros ? 'prospek' : 'rows', lokal, () => Api.call('pipeline.simpan', d), (res) => res.data && res.data.row,
+        (res) => { U.toast(res.message, 'err', 7000); this.form(Object.assign({}, lokal, { id: baru ? '' : r.id }), jenis); }, !pros);
     };
   },
+  /**
+   * v1.25 (gas-scale-turbo — UI optimistis): baris langsung tampil / berubah, server menyimpan di latar (1 panggilan,
+   * balasannya baris hasil tulis — daftar tidak dimuat ulang). Gagal → dikembalikan seperti semula + gagal(res).
+   * key = 'rows' | 'prospek' | 'rencana'. perf = Performance ikut berubah (Pipeline & rencana SME).
+   */
+  async tulisOptimis(key, lokal, kirim, ambilBaris, gagal, perf) {
+    PIPE.ep++;
+    const D = PIPE.data, L = D[key] || (D[key] = []), i = L.findIndex((x) => x.id === lokal.id), lama = i > -1 ? L[i] : null;
+    const tmp = Object.assign({}, lokal, { _sync: true });
+    if (i > -1) L[i] = tmp; else L.push(tmp);
+    this.segarTampil();
+    let res;
+    try { res = await kirim(); } catch (e) { res = { success: false, message: (e && e.message) || 'Koneksi terputus.' }; }
+    PIPE.ep++;
+    const L2 = PIPE.data[key] || (PIPE.data[key] = []);
+    let j = L2.indexOf(tmp); if (j < 0) j = L2.findIndex((x) => x.id === lokal.id);
+    if (res && res.success) {
+      const row = Object.assign({}, ambilBaris(res) || lokal, { id: (res.data && res.data.id) || lokal.id });
+      delete row._sync;
+      for (let k = L2.length - 1; k >= 0; k--) if (k !== j && L2[k].id === row.id) { L2.splice(k, 1); if (k < j) j--; }   // segar latar sudah memuat baris ini
+      if (j > -1) L2[j] = row; else L2.push(row);
+      if (perf && typeof PERF !== 'undefined') PERF.t = 0;                 // Performance dimuat ulang saat dibuka
+      U.toast(res.message || 'Tersimpan.', 'ok', 2400);
+    } else {
+      if (j > -1) { if (lama) L2[j] = lama; else L2.splice(j, 1); }
+      if (gagal) gagal(res || {});
+    }
+    this.segarTampil();
+    return res;
+  },
+  /** v1.25: gambar ulang halaman Pipeline (KPI, per RM & daftar) bila sedang dibuka. */
+  segarTampil() { if (App.halaman === 'pipeline') App.render({ tetap: true }); },
   /** v1.24: baris daftar Pipeline / Prospek yang tampil (sesuai filter). */
   daftarJ(j) { return j === 'prospek' ? this.prospekRows() : this.rows(this.seg()); },
   /** v1.24: gambar ulang 1 tabel (Pipeline / Prospek) — dipakai centang & aksi massal. */
@@ -501,18 +562,22 @@ Pages.pipeline = {
         if (!d.rek) return U.toast('Pilih nama debitur dari daftar, lalu rekening pinjamannya.', 'warn');
       }
       if (!(d.nom > 0)) return U.toast('Nominal wajib diisi.', 'warn');
-      btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Menyimpan…';
-      const res = await Api.call('pipeline.rencana', d);
-      btn.disabled = false; btn.innerHTML = `${ic('check', 16)} Simpan`;
-      if (!res.success) return U.toast(res.message, 'err', 6000);
-      m.close(); U.toast(res.message, 'ok');
-      if (typeof PERF !== 'undefined') PERF.t = 0;                           // Performance SME dimuat ulang saat dibuka
-      await this.muatData();
+      // v1.25 (gas-scale-turbo): baris langsung tampil (nama, RM & rekening dari base data di browser), server di latar
+      const lokal = { id: x.id || 'tmp-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), jenis: j, per: d.per || D.periode, nom: d.nom, ket: d.ket || '', jp: d.jp || '', oleh: x.oleh || S.me.npp + ' ' + S.me.nama };
+      if (j === 'cair') Object.assign(lokal, { nm: d.nm, np: d.np, k: d.np, rm: (opsiRm.find((u) => u.npp === d.np) || {}).nama || d.np, rek: '', pr: '' });
+      else {
+        const dr = deb.find((y) => (y[1] || y[0]) === d.rek);
+        Object.assign(lokal, dr ? { nm: dr[2], rek: d.rek, k: dr[3], np: /^\d{5}$/.test(dr[3]) ? dr[3] : '', rm: dr[4], pr: dr[5] } : { nm: x.nm, rek: d.rek, k: x.k, np: x.np, rm: x.rm, pr: x.pr });
+      }
+      m.close();
+      this.tulisOptimis('rencana', lokal, () => Api.call('pipeline.rencana', d), (res) => res.data && res.data.x,
+        (res) => { U.toast(res.message, 'err', 7000); this.form(Object.assign({}, lokal, { id: x.id || '' }), j); }, true);
     };
   },
   act: {
-    tambah: async (el) => {                                   // v1.11: daftar RM disegarkan bila sudah > 1 menit (status Aktif terbaru)
-      if (PIPE.data && Date.now() - PIPE.t > 60000 && !PIPE.muat) { if (el) el.disabled = true; await Pages.pipeline.muatData(); if (el && el.isConnected) el.disabled = false; }
+    tambah: (el) => {
+      // v1.25 (gas-scale-turbo): formulir langsung terbuka; daftar RM (status Aktif terbaru) disegarkan di latar bila > 1 menit
+      if (PIPE.data && Date.now() - PIPE.t > 60000 && !PIPE.muat) Pages.pipeline.muatData();
       if (PIPE.data) Pages.pipeline.form(null, (el && el.dataset && el.dataset.j) || 'pipeline');   // v1.24: + jenis inputan
     },
     tambahJ: (el) => Pages.pipeline.act.tambah(el),                       // v1.24: tombol Tambah di tiap daftar
@@ -521,9 +586,17 @@ Pages.pipeline = {
       const pros = el.dataset.j === 'prospek', lbl = pros ? 'Prospek' : 'Pipeline';
       const r = ((pros ? PIPE.data.prospek : PIPE.data.rows) || []).find((x) => x.id === el.dataset.id);
       if (!r || !await U.konfirmasi({ title: 'Hapus ' + lbl.toLowerCase() + '?', body: `${lbl} <b>${U.esc(r.nm)}</b> (${U.esc(r.rm)}) akan dihapus.`, ok: 'Hapus', bahaya: true })) return;
+      // v1.25: hilang seketika; gagal → dikembalikan
+      const key = pros ? 'prospek' : 'rows', i = PIPE.data[key].indexOf(r);
+      if (i > -1) PIPE.data[key].splice(i, 1);
+      PIPE.pilih[pros ? 'prospek' : 'pipeline'].delete(r.id);
+      Pages.pipeline.segarTampil();
+      PIPE.ep++;
       const res = await Api.call('pipeline.hapus', pros ? { id: r.id, jenis: 'prospek' } : { id: r.id });
+      PIPE.ep++;
       U.toast(res.message, res.success ? 'ok' : 'err');
-      if (res.success) { PIPE.pilih[pros ? 'prospek' : 'pipeline'].delete(r.id); await Pages.pipeline.muatData(); }
+      if (res.success) { if (!pros && typeof PERF !== 'undefined') PERF.t = 0; }
+      else if (!PIPE.data[key].some((x) => x.id === r.id)) { PIPE.data[key].splice(Math.max(0, Math.min(i, PIPE.data[key].length)), 0, r); Pages.pipeline.segarTampil(); }
     },
     q: (el) => { Pages.pipeline.f().q = el.value; Pages.pipeline.isiDaftar(); },
     // ----- v1.24: centang banyak → update progress / hapus sekaligus
@@ -537,29 +610,37 @@ Pages.pipeline = {
     massPg: async (el) => {
       const j = el.dataset.j, P = PIPE.pilih[j], pg = el.dataset.pg, ids = [...P];
       if (!ids.length) return;
-      el.closest('.pipe-bulk').querySelectorAll('button').forEach((b) => { b.disabled = true; });
-      el.innerHTML = '<span class="spin"></span> ' + U.esc(pg);
-      const res = await Api.call('pipeline.massal', { jenis: j, aksi: 'progress', ids, pg });
-      if (!res.success) { U.toast(res.message, 'err', 6000); return Pages.pipeline.gambarTabel(j); }
-      const kena = new Set(res.data.ids || []);
-      ((j === 'prospek' ? PIPE.data.prospek : PIPE.data.rows) || []).forEach((r) => { if (kena.has(r.id)) r.pg = pg; });
+      // v1.25: warna berubah seketika; server di latar; yang ditolak / gagal dikembalikan
+      const L = (j === 'prospek' ? PIPE.data.prospek : PIPE.data.rows) || [], lama = new Map();
+      L.forEach((r) => { if (P.has(r.id)) { lama.set(r.id, r.pg); r.pg = pg; } });
       P.clear();
       Pages.pipeline.gambarTabel(j);
-      U.toast(res.message, 'ok');
+      PIPE.ep++;
+      const res = await Api.call('pipeline.massal', { jenis: j, aksi: 'progress', ids, pg });
+      PIPE.ep++;
+      const kena = new Set((res.success && res.data && res.data.ids) || []);
+      ((j === 'prospek' ? PIPE.data.prospek : PIPE.data.rows) || []).forEach((r) => { if (lama.has(r.id) && !kena.has(r.id) && r.pg === pg) r.pg = lama.get(r.id); });
+      Pages.pipeline.gambarTabel(j);
+      U.toast(res.message, res.success ? 'ok' : 'err', res.success ? 2400 : 6000);
     },
     massHapus: async (el) => {
       const j = el.dataset.j, P = PIPE.pilih[j], ids = [...P], lbl = j === 'prospek' ? 'prospek' : 'pipeline';
       if (!ids.length) return;
       const L = Pages.pipeline.daftarJ(j).filter((r) => P.has(r.id));
       if (!await U.konfirmasi({ title: `Hapus ${U.num(ids.length)} ${lbl}?`, body: `${L.slice(0, 5).map((r) => `<b>${U.esc(r.nm)}</b>`).join(', ')}${L.length > 5 ? ` dan ${U.num(L.length - 5)} lainnya` : ''} akan dihapus. Tindakan ini tidak bisa dibatalkan.`, ok: 'Hapus', bahaya: true })) return;
-      const res = await Api.call('pipeline.massal', { jenis: j, aksi: 'hapus', ids });
-      if (!res.success) return U.toast(res.message, 'err', 6000);
-      const kena = new Set(res.data.ids || []), key = j === 'prospek' ? 'prospek' : 'rows';
-      PIPE.data[key] = (PIPE.data[key] || []).filter((r) => !kena.has(r.id));
+      // v1.25: hilang seketika; server di latar; yang ditolak / gagal dikembalikan
+      const key = j === 'prospek' ? 'prospek' : 'rows', simpan = (PIPE.data[key] || []).slice();
+      PIPE.data[key] = simpan.filter((r) => !P.has(r.id));
       P.clear();
-      U.toast(res.message, 'ok');
-      App.render({ tetap: true });
-      Pages.pipeline.muatData();
+      Pages.pipeline.segarTampil();
+      PIPE.ep++;
+      const res = await Api.call('pipeline.massal', { jenis: j, aksi: 'hapus', ids });
+      PIPE.ep++;
+      const kena = new Set((res.success && res.data && res.data.ids) || []);
+      const balik = simpan.filter((r) => ids.includes(r.id) && !kena.has(r.id) && !(PIPE.data[key] || []).some((x) => x.id === r.id));
+      if (balik.length) { PIPE.data[key] = (PIPE.data[key] || []).concat(balik); Pages.pipeline.segarTampil(); }
+      if (res.success && j !== 'prospek' && typeof PERF !== 'undefined') PERF.t = 0;
+      U.toast(res.message, res.success ? 'ok' : 'err', res.success ? 2400 : 6000);
     },
     // ----- v1.24: Rencana Optimalisasi / Pencairan Eksisting / Penurunan
     rcEdit: (el) => { const x = (PIPE.data.rencana || []).find((y) => y.id === el.dataset.id); if (x) Pages.pipeline.form(x, x.jenis); },
@@ -567,9 +648,15 @@ Pages.pipeline = {
       const x = (PIPE.data.rencana || []).find((y) => y.id === el.dataset.id);
       const J = { opt: 'Rencana Optimalisasi', cair: 'Pencairan Eksisting', turun: 'Rencana Penurunan/Pelunasan' };
       if (!x || !await U.konfirmasi({ title: 'Hapus data?', body: `${J[x.jenis] || 'Data'} <b>${U.esc(x.nm)}</b> (${U.rpJ(x.nom)}) akan dihapus. Kolom terkait di Performance SME ikut menyesuaikan.`, ok: 'Hapus', bahaya: true })) return;
+      const L = PIPE.data.rencana, i = L.indexOf(x);                       // v1.25: hilang seketika; gagal → dikembalikan
+      if (i > -1) L.splice(i, 1);
+      Pages.pipeline.segarTampil();
+      PIPE.ep++;
       const res = await Api.call('pipeline.rencana', { aksi: 'hapus', id: x.id });
+      PIPE.ep++;
       U.toast(res.message, res.success ? 'ok' : 'err');
-      if (res.success) { if (typeof PERF !== 'undefined') PERF.t = 0; await Pages.pipeline.muatData(); }
+      if (res.success) { if (typeof PERF !== 'undefined') PERF.t = 0; }
+      else if (!PIPE.data.rencana.some((y) => y.id === x.id)) { PIPE.data.rencana.splice(Math.max(0, Math.min(i, PIPE.data.rencana.length)), 0, x); Pages.pipeline.segarTampil(); }
     },
     per: (el) => { Pages.pipeline.f().per = el.value; App.render({ tetap: true }); },   // v1.24: juga bulan Daftar Jatuh Tempo
     np: (el) => { Pages.pipeline.f().np = el.value; App.render({ tetap: true }); },

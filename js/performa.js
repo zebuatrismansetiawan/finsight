@@ -279,12 +279,12 @@ Pages.performance = {
     const baris = (r) => {
       const isi = (f) => {
         if (sbp && f === 'an') return `<td class="num">${U.rpS(r.an)}</td>`;                       // v1.22: tanpa tulisan "otomatis"
-        // v1.24: Optimalisasi / Pencairan Eksisting / Penurunan dari menu Pipeline SME → tidak diketik di sini
-        if (r[f + 'Oto']) return `<td class="num"><span class="pv-oto" title="Dari menu Pipeline SME — ${U.num(r[f + 'Oto'])} debitur">${ic('list', 12)}${U.rpS(r[f])}</span></td>`;
+        // v1.24 / v1.25: Pipeline, Penurunan, Pencairan Eksisting & Optimalisasi dari menu Pipeline → tidak diketik di sini
+        if (this.oto(r, f)) return `<td class="num"><span class="pv-oto" title="${esc(this.otoKet(r, f, sbp))}">${ic('list', 12)}${U.rpS(r[f])}</span></td>`;
         return r.ubah ? `<td class="num"><button type="button" class="pv-isi" data-act="isi" data-k="${esc(r.k)}" title="Isi / ubah">${U.rpS(r[f])}</button></td>` : `<td class="num">${U.rpS(r[f])}</td>`;
       };
       return `<tr${r._sync ? ' class="pv-sync" title="Menyimpan…"' : ''}>
-        <td class="pv-nm"><div class="pv-nm-i"><div><b>${esc(r.nama)}</b><small class="muted">${r.np ? 'NPP ' + esc(r.np) + ' • ' : ''}${U.num(r.n)} debitur${r._sync ? ' • <span class="pv-sv"><span class="spin sm"></span> menyimpan</span>' : ''}</small></div>${r.ubah ? `<button type="button" class="btn-icon sm" data-act="isi" data-k="${esc(r.k)}" aria-label="Isi angka ${esc(r.nama)}" title="Isi Pipeline${sbp ? '' : ', Angsuran, Penurunan, Pencairan Eksisting & Optimalisasi'}">${ic('edit', 15)}</button>` : ''}</div></td>
+        <td class="pv-nm"><div class="pv-nm-i"><div><b>${esc(r.nama)}</b><small class="muted">${r.np ? 'NPP ' + esc(r.np) + ' • ' : ''}${U.num(r.n)} debitur${r._sync ? ' • <span class="pv-sv"><span class="spin sm"></span> menyimpan</span>' : ''}</small></div>${r.ubah ? `<button type="button" class="btn-icon sm" data-act="isi" data-k="${esc(r.k)}" aria-label="Isi angka ${esc(r.nama)}" title="${esc(this.judulIsi(r, sbp))}">${ic('edit', 15)}</button>` : ''}</div></td>
         ${K.map((k) => `<td class="num">${rp(r.bd[k.i])}${delta(r.bd[k.i], lalu(r.bd, k.i), r.k, k.p)}</td>`).join('')}
         <td class="num pv-kini">${U.rpS(r.kini)}${delta(r.kini, dsr(r), r.k, 'kini')}</td>
         ${kolIsi.map(([f]) => isi(f)).join('')}
@@ -315,6 +315,22 @@ Pages.performance = {
     const y = Number(String(p).slice(0, 4)), m = Number(String(p).slice(5, 7));
     const prev = m === 1 ? (y - 1) + '-12' : y + '-' + String(m - 1).padStart(2, '0');
     return L.includes(p) && L.includes(prev);
+  },
+  /**
+   * v1.24 / v1.25: kolom otomatis dari menu Pipeline? Server v1.25 mengirim xOto (jumlah baris daftar, 0 = kosong) untuk
+   * Pipeline / Penurunan / Pencairan Eksisting / Optimalisasi; server v1.24 hanya mengirimnya bila daftar terisi.
+   */
+  /** v1.25: keterangan tombol isi — hanya kolom yang masih diisi manual (SME v1.25: Angsuran saja). */
+  judulIsi(r, sbp) {
+    const L = (sbp ? [['pipe', 'Pipeline']] : [['pipe', 'Pipeline'], ['an', 'Angsuran'], ['turun', 'Penurunan'], ['cair', 'Pencairan Eksisting'], ['opt', 'Optimalisasi']]).filter(([f]) => !this.oto(r, f)).map((x) => x[1]);
+    return 'Isi ' + (L.length > 1 ? L.slice(0, -1).join(', ') + ' & ' + L[L.length - 1] : L[0] || 'Performance');
+  },
+  oto(r, f) { return f !== 'an' && r[f + 'Oto'] !== undefined && r[f + 'Oto'] !== null && r[f + 'Oto'] !== false; },
+  otoKet(r, f, sbp) {
+    const n = Number(r[f + 'Oto']) || 0;
+    if (f === 'pipe') return `Dari Daftar Pipeline ${sbp ? 'SBP (Σ Net Baki Debet)' : 'SME (Σ Rencana Pencairan)'} • ${n ? U.num(n) + ' pipeline' : 'belum ada pipeline'}`;
+    const L = { turun: 'Rencana Penurunan/Pelunasan', cair: 'Pencairan Eksisting', opt: 'Rencana Optimalisasi' }[f];
+    return `Dari menu Pipeline SME — ${L} • ${n ? U.num(n) + ' debitur' : 'belum ada data'}`;
   },
   /** v1.22: kunci rincian per sesi (segmen, RM, kolom, posisi data). */
   kunciRinci(k, p) { const D = PERF.d; return [PERF.seg, k, p, D ? D.tgl : '', ((D && D.rinci) || []).join(',')].join('|'); },
@@ -413,8 +429,8 @@ Pages.performance = {
     if (!r || !r.ubah) return;
     const F = sbp ? [['pipe', 'Pipeline', 'kanban']] : [['pipe', 'Pipeline', 'kanban'], ['an', 'Angsuran', 'calclock'], ['turun', 'Penurunan', 'downtrend'], ['cair', 'Pencairan Eksisting', 'arrowup'], ['opt', 'Optimalisasi', 'sliders']];
     const dasarL = D.dasar.kini ? 'Baki Debet terkini' : 'Baki Debet ' + perfTgl(D.dasar.t || '') ;
-    const fld = ([f, l, i]) => (r[f + 'Oto']                                 // v1.24: dari menu Pipeline SME (baca saja)
-      ? `<div class="fld pf-in"><span>${ic(i, 14)} ${l}</span><div class="pv-ro tnum">${U.rp(r[f] || 0)}</div><small class="muted">Dari menu Pipeline SME • ${U.num(r[f + 'Oto'])} debitur</small></div>`
+    const fld = ([f, l, i]) => (this.oto(r, f)                               // v1.24 / v1.25: dari menu Pipeline (baca saja)
+      ? `<div class="fld pf-in"><span>${ic(i, 14)} ${l}</span><div class="pv-ro tnum">${U.rp(r[f] || 0)}</div><small class="muted">${esc(this.otoKet(r, f, sbp))}</small></div>`
       : `<label class="fld pf-in"><span>${ic(i, 14)} ${l}</span><div class="pf-rp"><i>Rp</i><input type="text" inputmode="numeric" autocomplete="off" data-f="${f}" value="${U.num(r[f] || 0)}" aria-label="${l}"></div><small class="muted pv-hint" data-h="${f}">${U.rpS(r[f] || 0)}</small></label>`);
     const m = U.modal({
       title: 'Isian Performance ' + perfLbl(D.per), size: 'md', cls: 'pv-modal',
@@ -428,7 +444,7 @@ Pages.performance = {
     const nilai = () => { const o = {}; inp.forEach((el) => { o[el.dataset.f] = this.baca(el.value); }); return o; };
     const hasil = () => {
       const v = Object.assign({}, nilai());
-      ['opt', 'cair', 'turun'].forEach((f) => { if (r[f + 'Oto']) v[f] = Number(r[f]) || 0; });   // v1.24: angka dari menu Pipeline
+      ['pipe', 'opt', 'cair', 'turun'].forEach((f) => { if (this.oto(r, f)) v[f] = Number(r[f]) || 0; });   // v1.24 / v1.25: angka dari menu Pipeline
       const pipe = v.pipe || 0, an = sbp ? r.an : v.an || 0;
       const proy = r.dasar + pipe - an + (sbp ? 0 : -(v.turun || 0) + (v.cair || 0) + (v.opt || 0));   // v1.18: + Optimalisasi
       const s = proy - r.dasar;
@@ -465,7 +481,7 @@ Pages.performance = {
     q('[data-x=batal]').onclick = () => m.close();
     q('[data-x=simpan]').onclick = () => {
       const v = nilai();
-      const sama = F.filter(([f]) => !r[f + 'Oto']).every(([f]) => (Number(r[f]) || 0) === (v[f] || 0));   // v1.24: kolom otomatis tidak dibandingkan
+      const sama = F.filter(([f]) => !this.oto(r, f)).every(([f]) => (Number(r[f]) || 0) === (v[f] || 0));   // v1.24: kolom otomatis tidak dibandingkan
       m.close();
       if (sama) return;
       this.simpanCepat(r.k, PERF.seg, D.per, v, r.nama);                 // v1.20: tanpa menunggu server

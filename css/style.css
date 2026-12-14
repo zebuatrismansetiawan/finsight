@@ -1695,3 +1695,11 @@ button.pv-d.pv-dk:hover, button.pv-d.pv-dk:focus-visible { background: var(--sof
   .pipe-jn { flex: 1 1 45%; font-size: 12.5px; }
   .pipe-rc-0 { padding: 6px 14px 16px; }
 }
+
+/* ==========================================================================
+   v1.25 — Pipeline: simpan optimistis (baris yang sedang disimpan di latar)
+   ========================================================================== */
+.tbl tr.pipe-sync td { background: color-mix(in srgb, var(--soft2) 70%, transparent); }
+.tbl tr.pipe-sync td:not(.c) { opacity: .82; }
+.pipe-syn { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; color: var(--pink-d); }
+.pipe-syn .spin { width: 13px; height: 13px; }

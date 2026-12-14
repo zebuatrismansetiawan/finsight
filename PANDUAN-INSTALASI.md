@@ -1,10 +1,76 @@
-# Panduan Instalasi FinSight v1.24.0
+# Panduan Instalasi FinSight v1.25.0
 
 Monitoring Portofolio Kredit & Penagihan — Google Apps Script (backend REST API) + frontend PWA (GitHub Pages / Vercel) + Cloudflare Worker (wajib sejak v1.12) & Turnstile (opsional, disarankan)
 
 ---
 
-## ⬆️ Upgrade ke v1.24.0 (dari v1.23.0)
+## ⬆️ Upgrade ke v1.25.0 (dari v1.24.0)
+
+Data debitur, pipeline, prospek, rencana SME, jatuh tempo, akun, kata sandi, authenticator, token Fonnte, logo, URL `/exec`, **Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` tidak berubah.** Pengguna **tidak** perlu login ulang. Fitur lain di luar butir di bawah tidak diubah.
+
+| # | Bagian | Perubahan |
+|---|---|---|
+| 1 | **Kolom Progress hanya saat Ubah** | Formulir **Tambah** Pipeline / Prospek SME dan Pipeline SBP **tidak lagi** menampilkan Progress (pipeline baru = belum ada progress). Progress dipilih lewat **Ubah** (ikon pensil) pada Daftar Pipeline SME, Daftar Prospek SME, dan Daftar Pipeline SBP — atau tetap lewat centang + tombol tahap (aksi massal). |
+| 2 | **Tambah & Simpan tanpa jeda** (gas-scale-turbo) | Klik **Tambah**: formulir langsung terbuka (dulu menunggu daftar dimuat ulang bila data > 1 menit). Klik **Simpan**: jendela langsung tertutup dan baris langsung tampil di tabel dengan tanda *menyimpan* (putaran kecil); server menyimpan di latar **dalam 1 panggilan** dan mengembalikan baris hasil simpan — daftar **tidak** dimuat ulang. Bila gagal (mis. koneksi putus), baris dikembalikan seperti semula dan formulir terbuka lagi **berisi isian Anda** (tidak perlu mengetik ulang). Berlaku juga untuk Ubah, Hapus, Hapus massal, Update progress massal, dan Optimalisasi / Pencairan Eksisting / Penurunan. Di server, daftar Pipeline kini di-cache per pengguna — membuka menu Pipeline lagi tidak membaca sheet bila tidak ada perubahan. |
+| 3 | **Tombol Tambah di Daftar Pipeline SME & SBP** | Seperti di Daftar Prospek SME: tombol **+ Tambah** di kepala kartu *Daftar Pipeline SME* dan *Daftar Pipeline SBP* (juga saat daftar masih kosong). Tambah dari Daftar Pipeline SME tetap bisa memilih jenis inputan (Pipeline sudah terpilih). |
+| 4 | **Isian Performance otomatis dari menu Pipeline** | **SME**: *Pipeline* = total **Rencana Pencairan** Daftar Pipeline SME; *Optimalisasi* = total Rencana Optimalisasi; *Pencairan Eksisting* = total Pencairan Eksisting; *Penurunan* = total Rencana Penurunan/Pelunasan — untuk RM & periode yang sama, **selalu otomatis** (daftar kosong = 0). Yang diketik manual **hanya Angsuran**. **SBP**: *Pipeline* = total **Net Baki Debet** Daftar Pipeline SBP; Angsuran tetap otomatis dari database → SBP **tidak ada isian manual** (tombol pensil tidak tampil). Daftar Prospek **tidak** dihitung. Sel otomatis bertanda ikon daftar; di jendela Isian tertulis sumbernya. Ubah / hapus pipeline langsung mengubah angka Performance. |
+| 5 | **Tombol "Tambah pipeline" di kepala halaman dihapus** | Kepala halaman Pipeline kini hanya **Unduh Excel**; tambah data lewat tombol **Tambah** di setiap daftar. |
+
+**Struktur database baru: tidak ada.** Tidak ada sheet / kolom baru. Angka Pipeline / Penurunan / Pencairan Eksisting / Optimalisasi yang dulu diketik manual di sheet `Performance` **tetap tersimpan (tidak dihapus)**, tetapi tidak dipakai lagi — Performance memakai daftar di menu Pipeline. Angsuran SME tetap dari sheet `Performance`. Kunci versi cache `pipe` (Script Properties) dibuat otomatis.
+
+**A. Backend (Apps Script)** — berkas berubah: `Kode`, `Data`, `Performa`, `Pipeline`.
+
+1. Di PowerShell:
+   ```powershell
+   cd "C:\Users\User Account\Desktop\0 APP SCRIPT\1. REPOSITORI\4. FINSIGHT\ME\finsight-backend\gas"
+   clasp.cmd push
+   ```
+   (Atau manual: ganti **seluruh isi** `Kode`, `Data`, `Performa`, `Pipeline` → Simpan.)
+2. **Deploy → Kelola deployment → ✏️ Edit → Versi: Versi baru → Deploy.** URL `/exec` tetap sama.
+3. Tidak ada fungsi yang wajib dijalankan.
+
+**B. Frontend (Vercel / GitHub Pages)** — berkas berubah: `index.html`, `sw.js`, `css/style.css`, `js/app.js`, `js/pipeline.js`, `js/performa.js`, `js/demo.js`, `PANDUAN-INSTALASI.md`.
+
+1. Di PowerShell:
+   ```powershell
+   cd "C:\Users\User Account\Desktop\0 APP SCRIPT\1. REPOSITORI\4. FINSIGHT\ME\finsight-frontend"
+   git add index.html sw.js css/style.css js/app.js js/pipeline.js js/performa.js js/demo.js PANDUAN-INSTALASI.md
+   git commit -m "FinSight v1.25.0 - Progress hanya saat Ubah, Tambah/Simpan pipeline instan, Tambah di tiap daftar, Performance otomatis dari Pipeline"
+   git push
+   ```
+2. Tunggu Vercel **Ready** → buka **https://finsightbbjba.vercel.app/sw.js** harus tertulis `finsight-v1.25.0` → buka aplikasi → **Ctrl+Shift+R** → footer **v1.25.0**.
+
+> **Urutan: backend dulu, baru frontend.** Frontend v1.25 dengan backend lama tetap berjalan (simpan tetap instan; baris server dipakai bila tersedia, Performance mengikuti aturan v1.24). Frontend lama dengan backend baru juga aman: isian Pipeline / Penurunan / Pencairan / Optimalisasi dari frontend lama diabaikan server, Angsuran tetap tersimpan.
+
+**C. Cloudflare Worker** — **tidak berubah**.
+
+**D. Setelah upgrade — cek cepat**
+
+| # | Cek | Hasil yang benar |
+|---|---|---|
+| 1 | Menu Pipeline (SME / SBP) | Kepala halaman tanpa *Tambah pipeline*; ada **+ Tambah** di kartu Daftar Pipeline |
+| 2 | **+ Tambah** → isi → **Simpan** | Formulir langsung terbuka; tanpa kolom Progress; setelah Simpan baris langsung tampil (tanda putaran sebentar) |
+| 3 | Ikon pensil (Ubah) pada pipeline tadi | Ada kolom **Progress** |
+| 4 | Performance → SME → pensil RM | Hanya **Angsuran** yang bisa diketik; Pipeline = total Rencana Pencairan pipeline RM itu |
+| 5 | Performance → SBP | Tanpa pensil; Pipeline = total Net Baki Debet Daftar Pipeline SBP |
+
+**Hasil ukur (data uji fiktif: 2.900 debitur SME, 60 pipeline; server tiruan GAS)**
+
+| Momen | v1.24 | v1.25 |
+|---|---|---|
+| Klik **Tambah** saat data > 1 menit | menunggu 1 panggilan server (±2.000 sel sheet dibaca) | **0 panggilan** — formulir terbuka ±90 ms |
+| Klik **Simpan** pipeline | 2 panggilan berurutan (simpan + muat ulang daftar, ±4.000 sel) | **1 panggilan** di latar (±1.950 sel); baris tampil ±120 ms walau server butuh 1,5 dtk |
+| Buka ulang menu Pipeline tanpa perubahan | ±2.000 sel sheet dibaca | **0 sel** (cache per pengguna) |
+| Hapus / Update progress massal | menunggu server, lalu muat ulang daftar | langsung berubah (±40–140 ms), 1 panggilan di latar |
+
+> **Catatan v1.25**
+> - **SBP memakai Net Baki Debet** (Nominal Pengajuan − Outstanding Saat Ini untuk kredit Tambahan; kredit Baru = Nominal Pengajuan) supaya baki debet yang sudah berjalan tidak terhitung dua kali. SME memakai **Rencana Pencairan**.
+> - Pipeline dihitung per **periode** pipeline (bulan pada kolom Periode) sama dengan periode Isian Performance.
+> - Bila sheet `Pipeline`, `Prospek`, `Rencana_SME` atau `Jatuh_Tempo_SME` diedit langsung di Google Sheets, cache daftar ikut diperbarui otomatis (pemicu onChange yang sudah terpasang).
+> - **Uji otomatis backend**: `node test/v125.test.js` → **30 lulus**; `v124` → **50**; `v122` → **43**; `v121` → **43**; `v120` → **43**; `v119` → **29**; `v118` → **44**; `v117` → **69**; `v116` → **67**; `v115` → **37**; `v114` → **47**; `v113` → **48**; `tahap-a` → **146 lulus**.
+
+<details>
+<summary><b>Riwayat: upgrade v1.24.0 (dari v1.23.0) — progress & aksi massal pipeline, prospek, rencana SME, jatuh tempo, header Excel/PDF rata tengah</b></summary>
 
 Data debitur, pipeline lama, akun, kata sandi, authenticator, token Fonnte, logo, URL `/exec`, **Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` tidak berubah.** Pengguna **tidak** perlu login ulang. Fitur lain di luar butir di bawah tidak diubah.
 
@@ -67,6 +133,8 @@ Data debitur, pipeline lama, akun, kata sandi, authenticator, token Fonnte, logo
 > - Daftar debitur pilihan & jatuh tempo mengikuti **cakupan**: RM = debiturnya sendiri, BBM / SCR / BM = bawahannya, Super Admin = semua SME. Pencocokan RM memakai aturan Performance (baris tanpa NPP dihitung ke RM yang namanya sama).
 > - Bila debitur pada Optimalisasi / Penurunan sudah tidak ada di base data terbaru, datanya tetap tersimpan & tetap dihitung; saat diubah, rekeningnya harus dipilih ulang dari base data terbaru.
 > - **Uji otomatis backend**: `node test/v124.test.js` → **50 lulus**; `v122` → **43**; `v121` → **43**; `v120` → **43**; `v119` → **29**; `v118` → **44**; `v117` → **69**; `v116` → **67**; `v115` → **37**; `v114` → **47**; `v113` → **48**; `tahap-a` → **146 lulus**.
+
+</details>
 
 <details>
 <summary><b>Riwayat: upgrade v1.23.0 (dari v1.22.0) — grafik Dec 25 s.d. Dec 26, teks petunjuk isian & catatan rumus Performance dihilangkan</b></summary>

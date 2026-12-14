@@ -387,11 +387,14 @@ window.DemoAPI = (() => {
       const isi = perfIsian[per + '|' + k] || null, g = (f) => (isi ? Number(isi[f]) || 0 : 0);
       const r = { k, np, nama, bd: kolom.map((p) => (R[p][k] ? R[p][k].bd : null)), kini: x ? x.bd : 0, n: x ? x.n : 0, dasar: R[dasarP][k] ? R[dasarP][k].bd : 0,
         pipe: g('pipe'), turun: g('turun'), cair: g('cair'), opt: g('opt'), ubah: !!np && perfUbah(u, k), t: isi ? isi.t : '', oleh: isi ? String(isi.oleh || '') : '' };
-      if (sg === 'SBP') { r.an = x ? x.an : 0; r.anOto = true; r.proy = r.dasar + r.pipe - r.an; }
+      // v1.25: Pipeline (SME Σ Rencana Pencairan, SBP Σ Net Baki Debet), Penurunan, Pencairan Eksisting & Optimalisasi
+      // selalu otomatis dari menu Pipeline (0 bila kosong); manual hanya Angsuran SME — sama dengan server
+      const PL = pipe.filter((y) => y.per === per && y.np === k);
+      r.pipe = PL.reduce((t, y) => t + (Number(y.seg === 'SBP' ? y.net : y.rc) || 0), 0); r.pipeOto = PL.length;
+      if (sg === 'SBP') { r.an = x ? x.an : 0; r.anOto = true; r.ubah = false; r.proy = r.dasar + r.pipe - r.an; }
       else {
         r.an = g('an'); r.anOto = false;
-        // v1.24: Optimalisasi / Pencairan Eksisting / Penurunan otomatis dari menu Pipeline SME bila daftarnya terisi
-        ['opt', 'cair', 'turun'].forEach((f) => { const L2 = rencanaDemo.filter((x) => x.jenis === f && x.per === per && x.k === k); if (L2.length) { r[f] = L2.reduce((t, x) => t + x.nom, 0); r[f + 'Oto'] = L2.length; } });
+        ['opt', 'cair', 'turun'].forEach((f) => { const L2 = rencanaDemo.filter((y) => y.jenis === f && y.per === per && y.k === k); r[f] = L2.reduce((t, y) => t + y.nom, 0); r[f + 'Oto'] = L2.length; });
         r.proy = r.dasar + r.pipe - r.an - r.turun + r.cair + r.opt;          // v1.18: + Optimalisasi
       }
       r.sel = r.proy - r.dasar;
@@ -1139,7 +1142,8 @@ window.DemoAPI = (() => {
         const oleh = u.npp + ' ' + u.nama;
         if (lama) Object.assign(lama, o, { diubah: Date.now(), olehU: oleh });
         else DAF.push(Object.assign(o, { id: (prospek ? 'PS-' : 'PL-') + iso(new Date()).slice(2).replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 6).toUpperCase(), dibuat: Date.now(), oleh, diubah: Date.now(), olehU: oleh }));
-        return ok({ id: lama ? lama.id : o.id }, label + (lama ? ' diperbarui.' : ' ditambahkan.'));
+        const row = Object.assign({}, lama || o);                                // v1.25: baris dikembalikan (tanpa muat ulang)
+        return ok({ id: row.id, row, jenis: prospek ? 'prospek' : 'pipeline' }, label + (lama ? ' diperbarui.' : ' ditambahkan.'));
       }
       case 'pipeline.hapus': {
         const DAF = d.jenis === 'prospek' ? prospekDemo : pipe;           // v1.24
@@ -1187,7 +1191,7 @@ window.DemoAPI = (() => {
         const oleh = u.npp + ' ' + u.nama;
         if (lama) Object.assign(lama, o, { diubah: Date.now(), olehU: oleh });
         else rencanaDemo.push(Object.assign(o, { id: 'RS-' + Math.random().toString(36).slice(2, 8).toUpperCase(), dibuat: Date.now(), oleh, diubah: Date.now(), olehU: oleh }));
-        return ok({ id: lama ? lama.id : o.id, jenis }, RC_JENIS[jenis] + (lama ? ' diperbarui.' : ' ditambahkan.'));
+        return ok({ id: lama ? lama.id : o.id, jenis, x: Object.assign({}, lama || o) }, RC_JENIS[jenis] + (lama ? ' diperbarui.' : ' ditambahkan.'));   // v1.25: + baris
       }
       case 'pipeline.jt': {
         const x = smeDebDemo(u).deb.find((r) => r[1] === String(d.rek || ''));
@@ -1249,10 +1253,12 @@ window.DemoAPI = (() => {
         const sbpK = ((agregatRm(ds().rows)[k] || {}).seg || '') === 'SBP';
         ['pipe', 'turun', 'cair', 'opt', 'an'].forEach((f) => {
           if ((f === 'pipe' && !d.v17 && setting.PERFORMA_PIPELINE_OTO === 'Ya') || (f === 'an' && sbpK) || d[f] === undefined) return;   // v1.17: pipeline selalu manual; Angsuran SBP otomatis
+          if (d.v17 && f !== 'an') return;                                   // v1.25: hanya Angsuran (lainnya otomatis dari menu Pipeline)
           const v = d[f] === '' || d[f] === null ? 0 : Number(d[f]);
           if (!isFinite(v) || v < 0 || v > 1e15) salah.push(f); else baru[f] = Math.round(v);
         });
         if (salah.length) return fail('Nilai tidak valid (angka ≥ 0).', 'VALIDATION');
+        if (d.v17 && (d.an === undefined || sbpK)) return fail('Tidak ada isian yang diubah.', 'VALIDATION');
         perfIsian[per + '|' + k] = Object.assign(baru, { t: Date.now(), oleh: u.npp + ' ' + u.nama });
         const r = d.v17 ? perfMovement(u) : perfData(u, { k, periode: per, tahun: d.tahun }); r.message = 'Isian Performance ' + per + ' disimpan.'; return r;
       }
