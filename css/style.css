@@ -1703,3 +1703,64 @@ button.pv-d.pv-dk:hover, button.pv-d.pv-dk:focus-visible { background: var(--sof
 .tbl tr.pipe-sync td:not(.c) { opacity: .82; }
 .pipe-syn { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; color: var(--pink-d); }
 .pipe-syn .spin { width: 13px; height: 13px; }
+
+/* ==========================================================================
+   v1.26 — Mini dashboard Pipeline SME (Ringkasan): 7 kartu angka + sorotan Proyeksi BD, YTD & Target
+   ========================================================================== */
+.prk { padding: 18px 18px 16px; margin-bottom: 16px; overflow: hidden; background: linear-gradient(180deg, #FFF7FB 0%, var(--card) 120px); }
+.prk::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 3px; background: var(--grad); }
+.prk-h { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.prk-t { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.prk-ti { width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; flex: none; color: #fff; background: var(--grad); box-shadow: 0 8px 18px -8px rgba(219,39,119,.65); }
+.prk-h h3 { margin: 0; font-size: 16px; line-height: 22px; font-weight: 800; letter-spacing: -.02em; }
+.prk-h h3 em { font-style: normal; margin-left: 6px; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; color: var(--pink-d); background: var(--pink-bg); vertical-align: 2px; }
+.prk-h p { margin: 2px 0 0; font-size: 12.5px; color: var(--tx2); }
+.prk-rf { flex: none; }
+.prk-g { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.prk-s, .prk-b { position: relative; min-width: 0; border-radius: 14px; padding: 13px 14px 12px; display: flex; flex-direction: column; gap: 4px; }
+.prk-s { background: var(--card); border: 1px solid var(--bd); box-shadow: var(--sh1); transition: transform .15s ease, box-shadow .15s ease; }
+.prk-s::after { content: ''; position: absolute; left: 14px; right: 14px; bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--c); opacity: .55; }
+.prk-sh, .prk-bh { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.prk-bh { justify-content: space-between; }
+.prk-si { width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; flex: none; color: var(--c); background: color-mix(in srgb, var(--c) 13%, #fff); }
+.prk-sl, .prk-bl { font-size: 11.5px; line-height: 15px; font-weight: 700; color: var(--tx2); letter-spacing: .01em; min-width: 0; }
+.prk-bl { display: inline-flex; align-items: center; gap: 6px; }
+.prk-sv { font-size: 21px; line-height: 28px; font-weight: 800; letter-spacing: -.025em; color: var(--tx); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prk-s small, .prk-b small { font-size: 11.5px; line-height: 16px; color: var(--tx2); }
+.prk-bd { grid-column: span 2; background: linear-gradient(135deg, #F0FDFA 0%, var(--card) 70%); }
+.prk-b { border: 1px solid var(--bd); background: var(--card); box-shadow: var(--sh1); gap: 6px; }
+.prk-bv { font-size: 25px; line-height: 32px; font-weight: 800; letter-spacing: -.03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prk-bh em { font-style: normal; font-size: 11px; font-weight: 700; opacity: .85; white-space: nowrap; }
+.prk-gap { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+.prk-hero { color: #fff; border: 0; background: var(--grad); box-shadow: 0 14px 30px -14px rgba(124,58,237,.7); }
+.prk-hero::after { content: ''; position: absolute; right: -40px; top: -50px; width: 150px; height: 150px; border-radius: 50%; background: rgba(255,255,255,.12); pointer-events: none; }
+.prk-hero .prk-bl, .prk-hero small { color: rgba(255,255,255,.88); }
+.prk-hero .prk-bv { font-size: 28px; line-height: 34px; }
+.prk-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; background: rgba(255,255,255,.2); font-weight: 700; font-size: 12px; white-space: nowrap; }
+.prk-chip small { font-weight: 600; }
+.prk-ytd.pos { background: linear-gradient(135deg, #F0FDF4 0%, var(--card) 75%); }
+.prk-ytd.neg { background: linear-gradient(135deg, #FFF1F2 0%, var(--card) 75%); }
+.prk-bv.pos, .prk-d.pos { color: var(--pos-t); } .prk-bv.neg, .prk-d.neg { color: var(--neg-t); }
+.prk-pill { padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 800; white-space: nowrap; }
+.prk-pill.pos { background: var(--pos-bg); color: var(--pos-t); } .prk-pill.neg { background: var(--neg-bg); color: var(--neg-t); }
+.prk-bar { height: 8px; border-radius: 999px; background: var(--soft); overflow: hidden; }
+.prk-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #F59E0B, #F43F7A); transition: width .5s ease; }
+.prk-tg.capai .prk-bar i { background: linear-gradient(90deg, #22C55E, #16A34A); }
+.prk-pct { color: var(--tx2); } .prk-pct b { font-size: 15px; font-weight: 800; color: var(--warn); } .prk-pct.pos b { color: var(--pos-t); }
+.prk-d { font-weight: 800; white-space: nowrap; } .prk-d small { font-weight: 600; color: var(--tx2); }
+.prk-tg0 { border-style: dashed; background: var(--soft2); }
+.prk-tg0 .prk-bv { font-size: 18px; font-weight: 700; }
+.prk-ed { margin: -4px -4px -4px 0; }
+.prk-sync { opacity: .75; }
+.prk-rm .prk-hero, .prk-rm .prk-ytd { grid-column: span 2; }
+.prk-sk { min-height: 104px; background: var(--soft2); border: 1px solid var(--bd); box-shadow: none; }
+.prk-sk i { display: block; height: 11px; border-radius: 6px; background: linear-gradient(90deg, var(--soft) 25%, #fff 50%, var(--soft) 75%); background-size: 300% 100%; animation: shimmer 1.3s linear infinite; }
+.prk-sk i:nth-child(1) { width: 60%; } .prk-sk i:nth-child(2) { width: 75%; height: 22px; margin-top: 8px; } .prk-sk i:nth-child(3) { width: 45%; margin-top: 6px; }
+.prk-modal .modal-ft .prk-hapus { margin-right: auto; color: var(--neg-t); }
+.prk-m-o { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; font-size: 12px; }
+@media (hover: hover) { .prk-s:hover { transform: translateY(-2px); box-shadow: var(--sh2); } }
+@media (max-width: 1100px) { .prk-sv { font-size: 19px; } .prk-bv { font-size: 22px; } .prk-hero .prk-bv { font-size: 24px; } }
+@media (max-width: 900px) { .prk-g { grid-template-columns: repeat(2, minmax(0, 1fr)); } .prk-hero, .prk-ytd, .prk-tg { grid-column: span 2; } }
+@media (max-width: 640px) { .prk { padding: 14px 12px 12px; } .prk-g { gap: 9px; } .prk-s { padding: 11px 11px 10px; } .prk-sl { font-size: 11px; } .prk-sv { font-size: 17px; line-height: 23px; } .prk-h h3 { font-size: 15px; } }
+.prk-ar { font-size: .62em; vertical-align: .18em; margin-right: 1px; }
+.prk-sl { overflow-wrap: anywhere; }

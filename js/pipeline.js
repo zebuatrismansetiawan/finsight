@@ -13,6 +13,10 @@
    - v1.25 (gas-scale-turbo): tombol Tambah di tiap daftar (tombol "Tambah pipeline" di kepala halaman dihapus),
      formulir langsung terbuka (data disegarkan di latar), simpan / hapus / progress optimistis — daftar berubah
      seketika, server menyimpan di latar (1 panggilan, tanpa memuat ulang daftar). Progress hanya di formulir Ubah.
+   - v1.26: mini dashboard Pipeline SME (pipeline.ringkas) — Jumlah & Total nominal pipeline, Optimalisasi, Pencairan
+     Eksisting, Angsuran, Penurunan/Pelunasan/HB, Total baki debet, Proyeksi BD (= menu Performance), Year To Date,
+     Target Proporsional bulan berjalan & Target Full Year (isian Business Banking Manager) + gap & persen tercapai.
+     Dimuat sejajar dengan daftar, disegarkan di latar setelah simpan / hapus. Pipeline SBP tidak berubah.
    ========================================================================== */
 'use strict';
 
@@ -26,7 +30,8 @@ const PIPE = {
   PG: { 'Collect Data': ['#0284C7', 'layers'], OTS: ['#D97706', 'target'], 'Akad Kredit': ['#7C3AED', 'scroll'], Booking: ['#16A34A', 'check'] },
   JENIS: [['pipeline', 'Pipeline', 'list'], ['prospek', 'Prospek', 'target'], ['opt', 'Optimalisasi', 'sliders'], ['cair', 'Pencairan Eksisting', 'arrowup'], ['turun', 'Rencana Penurunan/Pelunasan', 'downtrend']],
   pilih: { pipeline: new Set(), prospek: new Set() },
-  deb: null, debMuat: null, debGalat: ''
+  deb: null, debMuat: null, debGalat: '',
+  rk: null, rkT: 0, rkMuat: null, rkGalat: '', rkLama: false, rkTm: 0, rkU: ''   // v1.26: ringkasan SME (mini dashboard) + pemiliknya
 };
 
 Pages.pipeline = {
@@ -117,7 +122,9 @@ Pages.pipeline = {
     const periodes = Array.from(new Set(D.rows.filter((r) => r.seg === seg).map((r) => r.per).concat([D.periode]))).filter(Boolean).sort().reverse();
     // --- mini dashboard
     const kartu = (icon, c, label, v, sub) => `<div class="card pipe-k" style="--c:${c}"><span class="pipe-ki">${ic(icon, 20)}</span><div><span class="pipe-kl">${label}</span><b class="pipe-kv tnum">${v}</b>${sub ? `<small>${sub}</small>` : ''}</div></div>`;
-    h += `<section class="pipe-dash">
+    if (seg === 'SME') this.rkPemilik();
+    if (seg === 'SME' && !PIPE.rkLama) h += this.rkHtml();              // v1.26: mini dashboard SME baru
+    else h += `<section class="pipe-dash">
       ${kartu('kanban', '#7C3AED', 'Jumlah pipeline', U.num(R.n), `${U.num(R.baru)} baru • ${U.num(R.n - R.baru)} tambahan`)}
       ${kartu('wallet', '#DB2777', 'Total nominal pipeline', U.rpJ(R.nom), seg === 'SME' ? 'Σ Rencana Pencairan' : 'Σ Nominal Pengajuan')}
       ${kartu(seg === 'SME' ? 'up' : 'zap', '#0EA5E9', seg === 'SME' ? 'Total maks. menjadi' : 'Total net baki debet', U.rpJ(R.net), seg === 'SME' ? 'dari maks. saat ini ' + U.rpJ(R.mk) : 'Nominal − outstanding ' + U.rpJ(R.os))}
@@ -263,6 +270,142 @@ Pages.pipeline = {
     return `<div class="card-h pad"><div>${judul}<p>${U.num(L.length)} ${lbl} • nominal dalam Juta (Jt) / Miliar (M)</p></div>${tbTambah}</div>
       ${bulk}<div class="tbl-wrap"><table class="tbl tbl-pipe"><thead><tr>${head}</tr></thead><tbody>${body}${foot}</tbody></table></div>`;
   },
+  // ---------------------------------------------------------------- v1.26: mini dashboard Pipeline SME
+  /** Muat ringkasan SME (angka = Movement menu Performance) — di latar, tidak menahan halaman. */
+  /** Ringkasan milik pengguna lain (ganti akun tanpa muat ulang halaman) → dibuang. */
+  rkPemilik() {
+    const u = (S.me && S.me.npp) || '';
+    if (PIPE.rkU !== u) { PIPE.rk = null; PIPE.rkT = 0; PIPE.rkGalat = ''; PIPE.rkLama = false; PIPE.rkU = u; }
+    return u;
+  },
+  muatRk() {
+    if (PIPE.rkMuat) return PIPE.rkMuat;
+    const ep = PIPE.ep, u = this.rkPemilik();
+    PIPE.rkMuat = Api.call('pipeline.ringkas', {}).then((r) => {
+      PIPE.rkMuat = null;
+      if (u !== ((S.me && S.me.npp) || '')) return r;                     // pengguna sudah berganti
+      if (r.success) {
+        const lama = PIPE.rk;                                                // target yang masih disimpan di latar tetap tampil
+        if (lama && lama.target && r.data.target) ['prop', 'fy'].forEach((j) => { const x = lama.target[j]; if (x && x._sync) r.data.target[j] = x; });
+        PIPE.rk = r.data; PIPE.rkT = Date.now(); PIPE.rkGalat = '';
+      } else if (r.code === 'UNKNOWN') PIPE.rkLama = true;                 // backend lama → kartu lama tetap dipakai
+      else PIPE.rkGalat = r.message || 'Ringkasan gagal dimuat.';
+      if (r.success && ep !== PIPE.ep) { PIPE.rkT = 0; this.rkBasi(); }    // ada tulis selama memuat → segarkan lagi
+      if (PIPE.rkLama) { if (App.halaman === 'pipeline') App.render({ tetap: true }); } else this.gambarRk();
+      return r;
+    }, () => { PIPE.rkMuat = null; PIPE.rkGalat = 'Koneksi terputus.'; this.gambarRk(); });
+    return PIPE.rkMuat;
+  },
+  /** Data pipeline / rencana / angsuran berubah → ringkasan disegarkan di latar (digabung bila beruntun). */
+  rkBasi() {
+    PIPE.rkT = 0;
+    clearTimeout(PIPE.rkTm);
+    PIPE.rkTm = setTimeout(() => { if (App.halaman === 'pipeline' && this.seg() === 'SME' && !PIPE.rkLama) this.muatRk(); }, 450);
+  },
+  /** Gambar ulang hanya kartu ringkasan (tanpa menggambar ulang seluruh halaman). */
+  gambarRk() {
+    const el = document.getElementById('pipeRk');
+    if (!el || App.halaman !== 'pipeline' || this.seg() !== 'SME') return;
+    const t = document.createElement('div'); t.innerHTML = this.rkHtml();
+    el.replaceWith(t.firstElementChild);
+  },
+  rkHtml() {
+    const { esc, ic } = U, R = PIPE.rk;
+    const lb = (p) => (typeof perfLbl === 'function' ? perfLbl(p) : String(p || ''));
+    const tg = (t) => (typeof perfTgl === 'function' ? perfTgl(t) : String(t || ''));
+    const muat = !!PIPE.rkMuat;
+    const segar = `<button type="button" class="btn-icon sm prk-rf" data-act="rkSegar" title="Segarkan ringkasan" aria-label="Segarkan ringkasan">${muat ? '<span class="spin sm"></span>' : ic('refresh', 15)}</button>`;
+    if (!R) {
+      return `<section class="card prk" id="pipeRk" aria-busy="${PIPE.rkGalat ? 'false' : 'true'}"><div class="prk-h"><div class="prk-t"><span class="prk-ti">${ic('dashboard', 18)}</span><div><h3>Ringkasan Pipeline SME</h3><p>${PIPE.rkGalat ? `<span class="neg">${esc(PIPE.rkGalat)}</span>` : 'Menghitung dari menu Pipeline & Performance…'}</p></div></div>${segar}</div>
+        <div class="prk-g">${'<div class="prk-s prk-sk"><i></i><i></i><i></i></div>'.repeat(7)}${'<div class="prk-b prk-sk"><i></i><i></i><i></i></div>'.repeat(4)}</div></section>`;
+    }
+    const rp = (v) => `<span title="${esc(U.rp(v))}">${U.rpJ(v)}</span>`;
+    const st = (icon, c, label, v, sub, cls) => `<div class="prk-s${cls ? ' ' + cls : ''}" style="--c:${c}"><div class="prk-sh"><span class="prk-si">${ic(icon, 15)}</span><span class="prk-sl">${label}</span></div><b class="prk-sv tnum">${v}</b><small>${sub}</small></div>`;
+    const arah = (v) => `<span class="prk-ar">${v > 0 ? '▲' : v < 0 ? '▼' : '•'}</span>`;
+    const kls = (v) => (v > 0 ? 'pos' : v < 0 ? 'neg' : '');
+    let h = `<section class="card prk${R.target ? '' : ' prk-rm'}" id="pipeRk">
+      <div class="prk-h"><div class="prk-t"><span class="prk-ti">${ic('dashboard', 18)}</span><div><h3>Ringkasan Pipeline SME <em>${esc(lb(R.per))}</em></h3>
+        <p>${R.semua ? `Semua RM SME • <b class="tnum">${U.num(R.nRm)}</b> RM` : esc(R.nama || 'Data Anda')} • posisi data <b>${esc(tg(R.tgl))}</b></p></div></div>${segar}</div>
+      <div class="prk-g">`;
+    h += st('kanban', '#7C3AED', 'Jumlah Pipeline', U.num(R.n), `${U.num(R.nRmPipe)} RM berpipeline`);
+    h += st('wallet', '#DB2777', 'Total Nominal Pipeline', rp(R.nom), 'Σ Rencana Pencairan');
+    h += st('sliders', '#0EA5E9', 'Total Optimalisasi', rp(R.opt), `${U.num(R.optN)} debitur`);
+    h += st('arrowup', '#16A34A', 'Total Pencairan Eksisting', rp(R.cair), `${U.num(R.cairN)} debitur`);
+    h += st('coins', '#D97706', 'Total Angsuran', rp(R.an), 'Isian menu Performance');
+    h += st('downtrend', '#E11D48', 'Total Penurunan/<wbr>Pelunasan/<wbr>HB', rp(R.turun), `${U.num(R.turunN)} debitur`);
+    h += st('bank', '#0F766E', 'Total Baki Debet', rp(R.kini), `${R.semua ? 'Semua RM SME' : 'Portofolio Anda'} • ${esc(tg(R.tgl))}`, 'prk-bd');
+    // --- sorotan: Proyeksi BD, YTD, Target
+    const sel = R.proy - R.dasarBd;
+    h += `<div class="prk-b prk-hero"><div class="prk-bh"><span class="prk-bl">${ic('spark', 15)} Proyeksi Baki Debet</span><em>Akhir ${esc(lb(R.per))}</em></div>
+      <b class="prk-bv tnum" title="${esc(U.rp(R.proy))}">${U.rpJ(R.proy)}</b>
+      <div class="prk-gap"><span class="prk-chip">${arah(sel)} ${U.rpJ(Math.abs(sel))} <small>vs ${esc(R.dasar && R.dasar.kini ? 'BD terkini' : lb(R.dasar ? R.dasar.p : ''))}</small></span></div></div>`;
+    if (R.ytd === null || R.ytd === undefined) {
+      h += `<div class="prk-b prk-ytd"><div class="prk-bh"><span class="prk-bl">${ic('up', 15)} Year To Date ${esc(R.tahun)}</span></div><b class="prk-bv muted">—</b><small class="muted">Posisi ${esc(lb(R.dec.p))} belum tersedia.</small></div>`;
+    } else {
+      const pct = R.dec.v ? R.ytd / R.dec.v * 100 : null;
+      h += `<div class="prk-b prk-ytd ${kls(R.ytd)}"><div class="prk-bh"><span class="prk-bl">${ic(R.ytd < 0 ? 'downtrend' : 'up', 15)} Year To Date ${esc(R.tahun)}</span>${pct === null ? '' : `<span class="prk-pill ${kls(R.ytd)}">${R.ytd >= 0 ? '+' : '−'}${U.dec(Math.abs(pct), 1)}%</span>`}</div>
+        <b class="prk-bv tnum ${kls(R.ytd)}" title="${esc(U.rp(R.ytd))}">${arah(R.ytd)} ${U.rpJ(Math.abs(R.ytd))}</b>
+        <small>vs ${esc(lb(R.dec.p))} <b class="tnum">${U.rpJ(R.dec.v)}</b></small></div>`;
+    }
+    if (R.target) {
+      const tgt = (j, judul, icon) => {
+        const x = R.target[j];
+        const ed = R.boleh ? `<button type="button" class="btn-icon sm prk-ed" data-act="rkTarget" data-j="${j}" title="${x ? 'Ubah' : 'Isi'} ${esc(judul)}" aria-label="${x ? 'Ubah' : 'Isi'} ${esc(judul)}">${ic('edit', 14)}</button>` : '';
+        if (!x) return `<div class="prk-b prk-tg prk-tg0"><div class="prk-bh"><span class="prk-bl">${ic(icon, 15)} ${esc(judul)}</span>${ed}</div><b class="prk-bv muted">Belum diisi</b>
+          <small>${R.boleh ? `<button type="button" class="btn-link" data-act="rkTarget" data-j="${j}">+ Isi target</button>` : 'Diisi oleh Business Banking Manager'}</small></div>`;
+        const pct = R.proy / x.v * 100, gap = R.proy - x.v, w = Math.max(0, Math.min(100, pct));
+        return `<div class="prk-b prk-tg${x._sync ? ' prk-sync' : ''}${pct >= 100 ? ' capai' : ''}"><div class="prk-bh"><span class="prk-bl">${ic(icon, 15)} ${esc(judul)}</span>${x._sync ? '<span class="spin sm"></span>' : ed}</div>
+          <b class="prk-bv tnum" title="${esc(U.rp(x.v))}">${U.rpJ(x.v)}</b>
+          <div class="prk-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${w.toFixed(0)}" aria-label="Persen tercapai ${esc(judul)}"><i style="width:${w.toFixed(1)}%"></i></div>
+          <div class="prk-gap"><span class="prk-pct ${pct >= 100 ? 'pos' : ''}"><b class="tnum">${U.dec(pct, 1)}%</b> tercapai</span><span class="prk-d ${kls(gap)}" title="${esc(U.rp(gap))}">${arah(gap)} ${U.rpJ(Math.abs(gap))} <small>gap</small></span></div></div>`;
+      };
+      h += tgt('prop', 'Target Proporsional ' + lb(R.per), 'target');
+      h += tgt('fy', 'Target Full Year ' + R.tahun, 'flag');
+    }
+    return h + '</div></section>';
+  },
+  /** v1.26: isi / ubah Target Proporsional (bulan berjalan) atau Target Full Year — hanya Business Banking Manager. */
+  formTarget(j, draf) {
+    const R = PIPE.rk, { esc, ic } = U;
+    if (!R || !R.boleh || !R.target || (j !== 'prop' && j !== 'fy')) return;
+    const lb = (p) => (typeof perfLbl === 'function' ? perfLbl(p) : String(p || ''));
+    const judul = j === 'prop' ? 'Target Proporsional ' + lb(R.per) : 'Target Full Year ' + R.tahun, per = j === 'prop' ? R.per : R.tahun;
+    const x = R.target[j], v0 = draf !== undefined ? draf : x ? x.v : 0;
+    const m = U.modal({
+      title: judul, size: 'sm', cls: 'prk-modal',
+      body: `<label class="fld"><span>${esc(judul)}</span><div class="inp-ic rp-in"><span class="rp-pre">Rp.</span><input id="tgV" inputmode="numeric" autocomplete="off" value="${v0 ? U.num(v0) : ''}" placeholder="0"></div><small class="muted tnum" id="tgH">${v0 ? esc(U.rpJ(v0)) : 'Ketik nominal target dalam Rupiah.'}</small></label>
+        ${x && x.oleh ? `<p class="muted prk-m-o">${ic('clock', 13)} Terakhir diisi ${esc(x.oleh)}${x.t ? ' • ' + esc(U.tglJam(x.t)) : ''}</p>` : ''}`,
+      footer: `${x ? `<button class="btn btn-ghost prk-hapus" data-x="h">${ic('trash', 15)} Hapus</button>` : ''}<span class="sp"></span><button class="btn btn-ghost" data-x="0">Batal</button><button class="btn btn-primary" data-x="1">${ic('check', 16)} Simpan</button>`
+    });
+    const inp = m.el.querySelector('#tgV');
+    inp.oninput = () => { const n = this.angka(inp.value); inp.value = n ? U.num(n) : ''; m.el.querySelector('#tgH').textContent = n ? U.rpJ(n) : 'Ketik nominal target dalam Rupiah.'; };
+    inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); m.el.querySelector('[data-x="1"]').click(); } };
+    m.el.querySelector('[data-x="0"]').onclick = m.close;
+    const kirim = (nilai) => {
+      // optimistis: kartu langsung berubah, server menyimpan di latar; gagal → kembali + formulir dibuka lagi
+      m.close();
+      const T = PIPE.rk.target, lama = T[j];
+      T[j] = nilai ? { v: nilai, t: Date.now(), oleh: (S.me && S.me.nama) || '', _sync: true } : null;
+      this.gambarRk();
+      Api.call('pipeline.target', { jenis: j, per, v: nilai || null }).then((r) => {
+        const T2 = PIPE.rk && PIPE.rk.target;
+        if (r.success) { if (T2) T2[j] = r.data.x; U.toast(r.message, 'ok', 2400); }
+        else { if (T2) T2[j] = lama; U.toast(r.message, 'err', 6000); }
+        this.gambarRk();
+        if (!r.success && r.code !== 'FORBIDDEN') this.formTarget(j, nilai);
+      });
+    };
+    m.el.querySelector('[data-x="1"]').onclick = () => {
+      const n = this.angka(inp.value);
+      if (!(n > 0)) { U.toast('Isi nominal target (lebih dari 0).', 'warn'); inp.focus(); return; }
+      kirim(n);
+    };
+    const bh = m.el.querySelector('[data-x="h"]');
+    if (bh) bh.onclick = async () => {
+      m.close();
+      if (await U.konfirmasi({ title: 'Hapus ' + judul + '?', body: 'Kartu target kembali "Belum diisi" sampai diisi lagi.', ok: 'Hapus', bahaya: true })) kirim(0);
+    };
+  },
   async mount(root) {
     pasangAksi(root, this);
     if (!root._pipeJt) {                                                  // v1.24: progress jatuh tempo — simpan saat keluar kotak / Enter
@@ -271,6 +414,7 @@ Pages.pipeline = {
       root.addEventListener('keydown', (e) => { const el = e.target; if (e.key === 'Enter' && el && el.classList && el.classList.contains('pipe-jtp')) { e.preventDefault(); el.blur(); } });
     }
     if (PIPE.data && PIPE.data.v124 && this.seg() === 'SME' && !PIPE.deb && !PIPE.debMuat) this.muatDeb();
+    if (this.seg() === 'SME' && !PIPE.rkLama && (!PIPE.rk || Date.now() - PIPE.rkT > 60000)) this.muatRk();   // v1.26: sejajar dengan daftar
     if ((!PIPE.data || Date.now() - PIPE.t > 60000) && !PIPE.muat) await this.muatData();     // segarkan bila > 1 menit
   },
   /** v1.24: simpan progress 1 debitur jatuh tempo (tanpa memuat ulang halaman). */
@@ -454,6 +598,7 @@ Pages.pipeline = {
       for (let k = L2.length - 1; k >= 0; k--) if (k !== j && L2[k].id === row.id) { L2.splice(k, 1); if (k < j) j--; }   // segar latar sudah memuat baris ini
       if (j > -1) L2[j] = row; else L2.push(row);
       if (perf && typeof PERF !== 'undefined') PERF.t = 0;                 // Performance dimuat ulang saat dibuka
+      if (perf) this.rkBasi();                                              // v1.26: mini dashboard SME disegarkan di latar
       U.toast(res.message || 'Tersimpan.', 'ok', 2400);
     } else {
       if (j > -1) { if (lama) L2[j] = lama; else L2.splice(j, 1); }
@@ -575,6 +720,8 @@ Pages.pipeline = {
     };
   },
   act: {
+    rkTarget: (el) => Pages.pipeline.formTarget(el.dataset.j),             // v1.26: isi / ubah target (Business Banking Manager)
+    rkSegar: () => { PIPE.rkT = 0; Pages.pipeline.muatRk(); Pages.pipeline.gambarRk(); },
     tambah: (el) => {
       // v1.25 (gas-scale-turbo): formulir langsung terbuka; daftar RM (status Aktif terbaru) disegarkan di latar bila > 1 menit
       if (PIPE.data && Date.now() - PIPE.t > 60000 && !PIPE.muat) Pages.pipeline.muatData();
@@ -595,7 +742,7 @@ Pages.pipeline = {
       const res = await Api.call('pipeline.hapus', pros ? { id: r.id, jenis: 'prospek' } : { id: r.id });
       PIPE.ep++;
       U.toast(res.message, res.success ? 'ok' : 'err');
-      if (res.success) { if (!pros && typeof PERF !== 'undefined') PERF.t = 0; }
+      if (res.success) { if (!pros && typeof PERF !== 'undefined') PERF.t = 0; if (!pros) Pages.pipeline.rkBasi(); }
       else if (!PIPE.data[key].some((x) => x.id === r.id)) { PIPE.data[key].splice(Math.max(0, Math.min(i, PIPE.data[key].length)), 0, r); Pages.pipeline.segarTampil(); }
     },
     q: (el) => { Pages.pipeline.f().q = el.value; Pages.pipeline.isiDaftar(); },
@@ -640,6 +787,7 @@ Pages.pipeline = {
       const balik = simpan.filter((r) => ids.includes(r.id) && !kena.has(r.id) && !(PIPE.data[key] || []).some((x) => x.id === r.id));
       if (balik.length) { PIPE.data[key] = (PIPE.data[key] || []).concat(balik); Pages.pipeline.segarTampil(); }
       if (res.success && j !== 'prospek' && typeof PERF !== 'undefined') PERF.t = 0;
+      if (res.success && j !== 'prospek') Pages.pipeline.rkBasi();
       U.toast(res.message, res.success ? 'ok' : 'err', res.success ? 2400 : 6000);
     },
     // ----- v1.24: Rencana Optimalisasi / Pencairan Eksisting / Penurunan
@@ -655,7 +803,7 @@ Pages.pipeline = {
       const res = await Api.call('pipeline.rencana', { aksi: 'hapus', id: x.id });
       PIPE.ep++;
       U.toast(res.message, res.success ? 'ok' : 'err');
-      if (res.success) { if (typeof PERF !== 'undefined') PERF.t = 0; }
+      if (res.success) { if (typeof PERF !== 'undefined') PERF.t = 0; Pages.pipeline.rkBasi(); }
       else if (!PIPE.data.rencana.some((y) => y.id === x.id)) { PIPE.data.rencana.splice(Math.max(0, Math.min(i, PIPE.data.rencana.length)), 0, x); Pages.pipeline.segarTampil(); }
     },
     per: (el) => { Pages.pipeline.f().per = el.value; App.render({ tetap: true }); },   // v1.24: juga bulan Daftar Jatuh Tempo

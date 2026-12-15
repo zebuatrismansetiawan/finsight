@@ -227,7 +227,8 @@ window.DemoAPI = (() => {
     { npp: '20002', nama: 'Dani Irawan', email: '', peran: 'RM', status: 'Aktif', dibuat: new Date(Date.now() - 60 * 864e5).toISOString(), login: '' },
     { npp: '30001', nama: 'Bambang Sutrisno', email: 'bm.demo@contoh.id', peran: 'Manager', status: 'Aktif', dibuat: new Date(Date.now() - 70 * 864e5).toISOString(), login: '' },
     { npp: '20003', nama: 'Budi Santoso', email: '', peran: 'RM', status: 'Nonaktif', dibuat: new Date(Date.now() - 40 * 864e5).toISOString(), login: '' },
-    { npp: '40001', nama: 'Hendra Wijaya', email: '', peran: 'PRM', status: 'Aktif', dibuat: new Date(Date.now() - 50 * 864e5).toISOString(), login: '' }];
+    { npp: '40001', nama: 'Hendra Wijaya', email: '', peran: 'PRM', status: 'Aktif', dibuat: new Date(Date.now() - 50 * 864e5).toISOString(), login: '' },
+    { npp: '50001', nama: 'Rani Puspita', email: '', peran: 'Business Banking Manager', status: 'Aktif', dibuat: new Date(Date.now() - 45 * 864e5).toISOString(), login: '' }];   // v1.26: pengisi target SME (fiktif)
   // v1.7: upliner (atasan) — Manager membawahi RM & PRM (data Dashboard Manager mengikuti bawahannya)
   users.forEach((x) => { x.upliner = ['20001', '20002', '20003', '40001'].includes(x.npp) ? '30001' : ''; });
   const SA_NPP = '10001';
@@ -244,7 +245,7 @@ window.DemoAPI = (() => {
   const simpanBrandDemo = () => { try { const o = {}; KUNCI_BRAND.forEach((k) => { o[k] = setting[k]; }); localStorage.setItem(KB, JSON.stringify(o)); } catch (e) { /* abaikan */ } };
   let token = { ada: false, samar: '' };
   // v1.9: fitur WA (menu WA Blast) bawaan hanya Super Admin — dapat diberikan per peran di Pengguna & Peran
-  setting.PERAN_AKSES = JSON.stringify({ RM: ['dashboard', 'kualitas', 'debitur', 'risiko', 'log', 'pipeline'], PRM: ['dashboard', 'kualitas', 'debitur', 'risiko', 'log', 'pipeline'], Manager: ['dashboard', 'kualitas', 'debitur', 'risiko', 'log', 'pipeline'] });
+  setting.PERAN_AKSES = JSON.stringify({ RM: ['dashboard', 'kualitas', 'debitur', 'risiko', 'log', 'pipeline'], PRM: ['dashboard', 'kualitas', 'debitur', 'risiko', 'log', 'pipeline'], Manager: ['dashboard', 'kualitas', 'debitur', 'risiko', 'log', 'pipeline'], 'Business Banking Manager': ['dashboard', 'kualitas', 'debitur', 'risiko', 'log', 'pipeline'] });
   setting.PMI_PT = JSON.stringify(['PT Minori Pemagang', 'PT Minori SSW', 'PT Aji', 'PT Nagomi']);
   setting.TURNSTILE_SITEKEY = ''; setting.AKTIVASI_JAM = '72';
   KET.PERAN_AKSES = 'Menu yang boleh dibuka tiap peran'; KET.PMI_PT = 'Daftar PT penempatan debitur KUR PMI';
@@ -285,7 +286,8 @@ window.DemoAPI = (() => {
   const prospekDemo = [
     { id: 'PS-DEMO-1', seg: 'SME', per: PERIODE, nm: 'PT Contoh Prospek Mandiri', bu: 'Distributor alat tulis', np: '20001', rm: 'Siti Rahmawati', sf: 'Baru', jk: 'KMK RC', fk: '', mk: 0, mm: 2e9, rc: 1e9, os: 0, nom: 0, net: 0, sp: 'KC Cikarang', kw: '', rb: '', w1: 'Kunjungan awal', w2: '', w3: '', w4: '', w5: '', pt: '', pk: '', pp: '', pg: 'Collect Data', oleh: '20001 Siti Rahmawati' }
   ];
-  const rencanaDemo = [], jtpDemo = {};
+  const rencanaDemo = [], jtpDemo = {}, targetDemo = {};               // v1.26: target SME { 'prop|2026-12': {v,t,oleh} }
+  const bolehTarget = (u) => !!u && u.peran !== 'Admin' && /business banking manager|(^|[^a-z])bbm([^a-z]|$)/.test(String(u.peran || '').toLowerCase());
   const RC_JENIS = { opt: 'Optimalisasi', cair: 'Pencairan Eksisting', turun: 'Penurunan' };
   const PIPE_OPSI = { sifat: ['Baru', 'Tambahan'], jenis: ['BWU Prima', 'BWU Reguler', 'BWU Pandu', 'CCC', 'KUR', 'KPP', 'KUR PMI'], fasilitas: ['KI', 'KMK'], kewenangan: ['AH & SBX', 'AH', 'BM'], booking: ['W1', 'W2', 'W3', 'W4', 'W5'] };
   const opsiRm = (seg) => users.filter((x) => x.status === 'Aktif' && x.peran !== 'Admin' && (() => { const p = aturPeran(x.peran), df = peranDef(x.peran); return (df.s === seg && df.n) || (p.s === seg && p.n && !p.d); })()).map((x) => ({ npp: x.npp, nama: x.nama, peran: x.peran })).sort((a, b) => a.nama.localeCompare(b.nama));
@@ -614,7 +616,7 @@ window.DemoAPI = (() => {
     'analisa.data.list': ['analisa'], 'analisa.data.impor': ['analisa'], 'analisa.data.hapus': ['analisa'], 'analisa.catat': ['analisa'],
     'analisa.pak.konfig': ['analisa'], 'analisa.pak.simpan': 'A', 'import.info': 'A', 'import.peta': 'A', 'import.peta.simpan': 'A',
     'analisa.pak.docs': 'A', 'akses.info': 'A', 'akses.simpan': 'A', 'akses.cek': 'A', 'pmi.pt.info': 'A', 'pmi.pt.baca': 'A', 'pmi.pt.simpan': 'A', 'pmi.pt.hapus': 'A',
-    'cache.refresh': 'A', 'data.tanggal.hapus': 'A', 'analisa.data.ubah': ['analisa'], 'pipeline.list': ['pipeline'], 'pipeline.simpan': ['pipeline'], 'pipeline.hapus': ['pipeline'],   // v1.7
+    'cache.refresh': 'A', 'data.tanggal.hapus': 'A', 'analisa.data.ubah': ['analisa'], 'pipeline.list': ['pipeline'], 'pipeline.simpan': ['pipeline'], 'pipeline.hapus': ['pipeline'], 'pipeline.ringkas': ['pipeline'], 'pipeline.target': ['pipeline'],   // v1.7 · v1.26
     'juklak.hapus': 'A', 'performa.setel': 'A', 'performa.riwayat': 'A'                                                        // v1.14 (list & ambil: semua peran)
   };
   const boleh = (u, a) => { const r = ROLES[a]; if (!r || u.peran === 'Admin') return true; if (r === 'A') return false; const m = menuPeran(u.peran); return r.some((x) => m.includes(x)); };
@@ -1192,6 +1194,28 @@ window.DemoAPI = (() => {
         if (lama) Object.assign(lama, o, { diubah: Date.now(), olehU: oleh });
         else rencanaDemo.push(Object.assign(o, { id: 'RS-' + Math.random().toString(36).slice(2, 8).toUpperCase(), dibuat: Date.now(), oleh, diubah: Date.now(), olehU: oleh }));
         return ok({ id: lama ? lama.id : o.id, jenis, x: Object.assign({}, lama || o) }, RC_JENIS[jenis] + (lama ? ' diperbarui.' : ' ditambahkan.'));   // v1.25: + baris
+      }
+      // ----- v1.26: mini dashboard Pipeline SME & Target SME (sama dengan server apiPipelineRingkas_ / apiPipelineTarget_)
+      case 'pipeline.ringkas': {
+        const M = perfMovement(u).data, S = M.seg.SME, T = S.total, L = S.rows, jml = (f) => L.reduce((t, r) => t + (Number(r[f]) || 0), 0);
+        const k0 = M.kolom[0] || {}, decP = (Number(M.tahun) - 1) + '-12', dec = k0.p === decP && k0.t ? Number(T.bd[0]) || 0 : null, semua = !!M.semua;
+        const out = { per: M.per, tahun: M.tahun, tgl: M.tgl, dasar: M.dasar, semua, nRm: L.length, nRmPipe: L.filter((r) => Number(r.pipeOto) > 0).length,
+          n: jml('pipeOto'), nom: T.pipe, opt: T.opt, optN: jml('optOto'), cair: T.cair, cairN: jml('cairOto'), an: T.an, turun: T.turun, turunN: jml('turunOto'),
+          kini: T.kini, dasarBd: T.dasar, proy: T.proy, dec: { p: decP, t: k0.p === decP ? k0.t || '' : '', v: dec }, nama: !semua && L.length === 1 ? L[0].nama : '', boleh: semua && bolehTarget(u) };
+        out.ytd = dec === null ? null : out.kini - dec;
+        out.target = semua ? { prop: targetDemo['prop|' + M.per] || null, fy: targetDemo['fy|' + M.tahun] || null } : null;
+        return ok(out);
+      }
+      case 'pipeline.target': {
+        if (!bolehTarget(u)) return fail('Target hanya dapat diisi oleh Business Banking Manager.', 'FORBIDDEN');
+        const j = d.jenis === 'fy' ? 'fy' : d.jenis === 'prop' ? 'prop' : '', per = String(d.per || '');
+        if (!j || !(j === 'fy' ? /^\d{4}$/.test(per) : /^\d{4}-(0[1-9]|1[0-2])$/.test(per))) return fail('Jenis atau periode target tidak valid.', 'VALIDATION');
+        const hapus = d.v === null || d.v === undefined || d.v === '' || Number(d.v) === 0, v = Math.round(Number(d.v));
+        if (!hapus && !(isFinite(v) && v > 0 && v < 1e16)) return fail('Target harus berupa angka Rupiah lebih dari 0.', 'VALIDATION');
+        const lbl = (j === 'fy' ? 'Full Year ' : 'Proporsional ') + per;
+        if (hapus) { delete targetDemo[j + '|' + per]; return ok({ jenis: j, per, x: null }, 'Target ' + lbl + ' dihapus.'); }
+        targetDemo[j + '|' + per] = { v, t: Date.now(), oleh: u.nama };
+        return ok({ jenis: j, per, x: Object.assign({}, targetDemo[j + '|' + per]) }, 'Target ' + lbl + ' disimpan.');
       }
       case 'pipeline.jt': {
         const x = smeDebDemo(u).deb.find((r) => r[1] === String(d.rek || ''));

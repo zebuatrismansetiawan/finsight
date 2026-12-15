@@ -1,10 +1,84 @@
-# Panduan Instalasi FinSight v1.25.0
+# Panduan Instalasi FinSight v1.26.0
 
 Monitoring Portofolio Kredit & Penagihan — Google Apps Script (backend REST API) + frontend PWA (GitHub Pages / Vercel) + Cloudflare Worker (wajib sejak v1.12) & Turnstile (opsional, disarankan)
 
 ---
 
-## ⬆️ Upgrade ke v1.25.0 (dari v1.24.0)
+## ⬆️ Upgrade ke v1.26.0 (dari v1.25.0)
+
+Data debitur, pipeline, prospek, rencana SME, isian Performance, akun, kata sandi, authenticator, token Fonnte, logo, URL `/exec`, **Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` tidak berubah.** Pengguna **tidak** perlu login ulang. Pipeline SBP tidak berubah.
+
+**Mini dashboard Pipeline SME (Ringkasan Pipeline SME)** — menggantikan 4 kartu lama di atas halaman Pipeline SME. Urutan kartu:
+
+| # | Kartu | Isi |
+|---|---|---|
+| 1 | **Jumlah Pipeline** | Jumlah pipeline SME bulan berjalan (+ jumlah RM yang berpipeline) |
+| 2 | **Total Nominal Pipeline** | Σ Rencana Pencairan Daftar Pipeline SME bulan berjalan |
+| 3 | **Total Optimalisasi** | Σ Rencana Optimalisasi |
+| 4 | **Total Pencairan Eksisting** | Σ Pencairan Eksisting |
+| 5 | **Total Angsuran** | Σ isian Angsuran semua RM di menu Performance |
+| 6 | **Total Penurunan/Pelunasan/HB** | Σ Rencana Penurunan/Pelunasan |
+| 7 | **Total Baki Debet** | Baki debet semua RM SME pada tanggal database terbaru |
+| 8 | **Proyeksi Baki Debet** | Sama persis dengan **Total Proyeksi BD menu Performance** (rumus tidak ditampilkan) |
+| 9 | **Year To Date** | Baki debet terbaru − baki debet Desember tahun lalu (kolom Dec 25 menu Performance), ▲ naik / ▼ turun + persen pertumbuhan |
+| 10 | **Target Proporsional** *(bulan berjalan, mis. Dec 26 — berganti otomatis tiap bulan)* | Target + bilah kemajuan, **% tercapai** = Proyeksi BD ÷ Target, **gap** = Proyeksi BD − Target (▲ di atas / ▼ di bawah target) |
+| 11 | **Target Full Year 2026** *(tahun berjalan)* | Sama seperti Target Proporsional |
+
+- **Hak lihat mengikuti menu Performance:** Business Banking Manager, SME Credit Risk, Branch Manager & Super Admin melihat total **semua RM SME** beserta kartu Target. **RM** melihat angka **miliknya sendiri** (9 kartu, tanpa kartu Target cabang).
+- **Target hanya diisi oleh Business Banking Manager** (ikon pensil / *+ Isi target* pada kartu). Peran lain, termasuk Super Admin, hanya melihat. Nilai baru langsung tampil; bila gagal tersimpan, nilai lama kembali dan formulir terbuka lagi berisi isian Anda. Target bisa dihapus dari formulir yang sama.
+- Kartu **Total maks. menjadi** tidak lagi tampil di Pipeline SME (sesuai daftar tampilan baru); kolomnya di tabel & Excel tetap ada.
+- Ringkasan dimuat bersamaan dengan daftar pipeline dan **disegarkan otomatis di latar** setelah Anda menambah / mengubah / menghapus pipeline, rencana SME, atau mengisi Angsuran di Performance. Tombol ⟳ di pojok kartu menyegarkan manual.
+
+**Struktur database baru** (dibuat otomatis saat target pertama kali disimpan — tidak perlu membuat manual):
+
+| Sheet | Kolom | Isi |
+|---|---|---|
+| **`Target_SME`** | `Periode, Jenis, Target, Diperbarui, Diubah_Oleh` | `Periode` = `2026-12` untuk Jenis **Proporsional** (per bulan) atau `2026` untuk Jenis **Full Year** (per tahun); `Target` dalam Rupiah penuh. Satu baris per periode & jenis (isi ulang = diperbarui). Boleh diedit langsung di Google Sheets (teks `52.000.000.000` juga terbaca). |
+
+**A. Backend (Apps Script)** — berkas berubah: `Kode`, `Data`, `Pipeline`.
+
+1. Di PowerShell:
+   ```powershell
+   cd "C:\Users\User Account\Desktop\0 APP SCRIPT\1. REPOSITORI\4. FINSIGHT\ME\finsight-backend\gas"
+   clasp.cmd push
+   ```
+   (Atau manual: ganti **seluruh isi** `Kode`, `Data`, `Pipeline` → Simpan.)
+2. **Deploy → Kelola deployment → ✏️ Edit → Versi: Versi baru → Deploy.** URL `/exec` tetap sama.
+3. Tidak ada fungsi yang wajib dijalankan. (Opsional: `setupAppEnvironment` langsung membuat sheet `Target_SME`.)
+
+**B. Frontend (Vercel / GitHub Pages)** — berkas berubah: `index.html`, `sw.js`, `css/style.css`, `js/app.js`, `js/pipeline.js`, `js/performa.js`, `js/demo.js`, `PANDUAN-INSTALASI.md`.
+
+1. Di PowerShell:
+   ```powershell
+   cd "C:\Users\User Account\Desktop\0 APP SCRIPT\1. REPOSITORI\4. FINSIGHT\ME\finsight-frontend"
+   git add index.html sw.js css/style.css js/app.js js/pipeline.js js/performa.js js/demo.js PANDUAN-INSTALASI.md
+   git commit -m "FinSight v1.26.0 - mini dashboard Pipeline SME: Proyeksi BD, Year To Date, Target Proporsional & Full Year"
+   git push
+   ```
+2. Tunggu Vercel **Ready** → buka **https://finsightbbjba.vercel.app/sw.js** harus tertulis `finsight-v1.26.0` → buka aplikasi → **Ctrl+Shift+R** → footer **v1.26.0**.
+
+> **Urutan: backend dulu, baru frontend.** Frontend v1.26 dengan backend lama otomatis kembali menampilkan 4 kartu lama (tidak error). Frontend lama dengan backend baru tidak terpengaruh.
+
+**C. Cloudflare Worker** — **tidak berubah**.
+
+**D. Setelah upgrade — cek cepat**
+
+| # | Cek | Hasil yang benar |
+|---|---|---|
+| 1 | Masuk sebagai **Business Banking Manager** → Pipeline SME | Kartu *Ringkasan Pipeline SME Dec 26* dengan 11 kartu; kartu Target bertuliskan *+ Isi target* |
+| 2 | Klik **+ Isi target** pada Target Proporsional → ketik nominal → Simpan | Kartu langsung menampilkan target, bilah, % tercapai & gap |
+| 3 | Bandingkan **Proyeksi Baki Debet** dengan baris Total kolom *Proyeksi BD* di Performance → SME | Angkanya sama |
+| 4 | Masuk sebagai **RM** → Pipeline | 9 kartu angka miliknya, tanpa kartu Target |
+| 5 | Pipeline SBP | Tetap 4 kartu lama |
+
+> **Catatan v1.26**
+> - Semua angka ringkasan = **bulan data terbaru** (periode Isian Performance), tidak mengikuti filter periode / RM / pencarian daftar di bawahnya.
+> - **Year To Date** tampil *belum tersedia* bila posisi akhir Desember tahun lalu belum ada di riwayat (lengkapi lewat tombol *Riwayat bulan lalu* di Performance).
+> - Peran dikenali dari nama peran: mengandung **Business Banking Manager** atau **BBM**.
+> - **Uji otomatis backend**: `node test/v126.test.js` → **37 lulus**; `v125` → **30**; `v124` → **50**; `v122` → **43**; `v121` → **43**; `v120` → **43**; `v119` → **29**; `v118` → **44**; `v117` → **69**; `v116` → **67**; `v115` → **37**; `v114` → **47**; `v113` → **48**; `tahap-a` → **146 lulus**.
+
+<details>
+<summary><b>Riwayat: upgrade v1.25.0 (dari v1.24.0) — Progress hanya saat Ubah, Tambah/Simpan pipeline instan, Tambah di tiap daftar, Performance otomatis dari Pipeline</b></summary>
 
 Data debitur, pipeline, prospek, rencana SME, jatuh tempo, akun, kata sandi, authenticator, token Fonnte, logo, URL `/exec`, **Cloudflare Worker, `GATEWAY_SECRET`, dan `js/config.js` tidak berubah.** Pengguna **tidak** perlu login ulang. Fitur lain di luar butir di bawah tidak diubah.
 
@@ -68,6 +142,8 @@ Data debitur, pipeline, prospek, rencana SME, jatuh tempo, akun, kata sandi, aut
 > - Pipeline dihitung per **periode** pipeline (bulan pada kolom Periode) sama dengan periode Isian Performance.
 > - Bila sheet `Pipeline`, `Prospek`, `Rencana_SME` atau `Jatuh_Tempo_SME` diedit langsung di Google Sheets, cache daftar ikut diperbarui otomatis (pemicu onChange yang sudah terpasang).
 > - **Uji otomatis backend**: `node test/v125.test.js` → **30 lulus**; `v124` → **50**; `v122` → **43**; `v121` → **43**; `v120` → **43**; `v119` → **29**; `v118` → **44**; `v117` → **69**; `v116` → **67**; `v115` → **37**; `v114` → **47**; `v113` → **48**; `tahap-a` → **146 lulus**.
+
+</details>
 
 <details>
 <summary><b>Riwayat: upgrade v1.24.0 (dari v1.23.0) — progress & aksi massal pipeline, prospek, rencana SME, jatuh tempo, header Excel/PDF rata tengah</b></summary>

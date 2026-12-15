@@ -555,6 +555,7 @@ Pages.performance = {
     if (res && res.success && res.data && res.data.seg) {
       if (terakhir) delete PERF.antre[k];
       PERF.d = res.data; PERF.t = Date.now();
+      if (typeof PIPE !== 'undefined') PIPE.rkT = 0;                     // v1.26: Total Angsuran di mini dashboard Pipeline SME
       this.tambalAntre();
       PerfData.simpan();
       if (terakhir) U.toast(`Isian ${perfLbl(per)} untuk ${nama} tersimpan.`, 'ok', 2400);
